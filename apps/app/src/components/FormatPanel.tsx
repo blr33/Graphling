@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PALETTES, STYLES, paletteSwatches, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
+import { PALETTES, STYLES, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -63,7 +63,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
       <section>
         <h4>Style</h4>
         <select
-          value={spec.styleName ?? "Journal"}
+          value={presetName(spec.styleName)}
           onChange={(e) => {
             const name = e.target.value as StyleName;
             const st = STYLES[name];
@@ -75,7 +75,11 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
             <option key={n} value={n}>{STYLES[n].label}</option>
           ))}
         </select>
-        {(spec.styleName ?? "Journal") === "Journal" && <p className="note">Drawn at print size: 7 pt text, 0.5 pt lines. A Nature single column is 89 mm wide.</p>}
+        <p className="note">{STYLES[presetName(spec.styleName)].note}</p>
+        <label className="field wide" style={{ marginTop: 8 }}>
+          <span>Panel letter</span>
+          <input value={spec.panelLabel ?? ""} maxLength={3} placeholder="None" onChange={(e) => update((g) => ({ ...g, panelLabel: e.target.value }), "panel")} />
+        </label>
       </section>
 
       <section>

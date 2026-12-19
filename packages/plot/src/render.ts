@@ -192,7 +192,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   const rotate = maxLabel > slot * 0.95;
   const labelBlock = rotate ? maxLabel * Math.SQRT1_2 + tickSize * 0.7 : tickSize;
   const left = style.margin + yAxisWidth(yScale, style, fs, !!spec.yAxis.title);
-  const top = style.margin + (spec.title ? fs * 1.6 : 0) + fs * 0.3;
+  const top = topMargin(spec, style, fs);
   const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
   const xTitleH = spec.xAxis.title ? style.axisTitleGap + fs : 0;
   const width = left + plot.w + style.margin + fs * 0.3;
@@ -334,6 +334,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   if (spec.xAxis.title) svg.text(plot.x + plot.w / 2, ly + labelBlock + style.axisTitleGap + fs * 0.8, spec.xAxis.title, fs, "middle");
   svg.raw(`</g>`);
 
+  drawPanelLabel(svg, spec, style);
   return finish(svg, width, height, {
     width,
     height,
@@ -378,7 +379,7 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   const xScale = makeScale(spec.xAxis, xlo, xhi, false);
   const yScale = makeScale(spec.yAxis, ylo, yhi, spec.yAxis.scale === "linear" && ylo >= 0);
   const left = style.margin + yAxisWidth(yScale, style, fs, !!spec.yAxis.title);
-  const top = style.margin + (spec.title ? fs * 1.6 : 0) + fs * 0.3;
+  const top = topMargin(spec, style, fs);
   const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
   const multi = table.datasets.length > 1;
   const legendW = multi ? fs * 1.5 + spec.symbolSize + Math.max(...table.datasets.map((d) => textWidth(d.name, tickSize))) : 0;
@@ -467,6 +468,7 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   if (xt) svg.text(plot.x + plot.w / 2, yb + Math.max(0, tl) + style.tickLabelGap + tickSize + style.axisTitleGap + fs * 0.8, xt, fs, "middle");
   svg.raw(`</g>`);
 
+  drawPanelLabel(svg, spec, style);
   return finish(svg, width, height, {
     width,
     height,
@@ -476,6 +478,21 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
     yAxis: { min: yScale.min, max: yScale.max, log: yScale.log, region: { x: style.margin, y: plot.y, w: plot.x - style.margin, h: plot.h } },
     xAxis: { min: xScale.min, max: xScale.max, log: xScale.log, region: { x: plot.x, y: plot.y + plot.h, w: plot.w, h: height - plot.y - plot.h } },
   });
+}
+
+/** Draws the panel letter at the top left, in bold, in the preset's case and size. */
+/** Room above the plot: graph title, panel letter, and any part of a long Y title that overhangs the plot. */
+function topMargin(spec: GraphSpec, style: GraphStyle, fs: number): number {
+  const overhang = spec.yAxis.title ? Math.max(0, (textWidth(spec.yAxis.title, fs) - spec.plotHeight) / 2) : 0;
+  const letter = spec.panelLabel?.trim() ? style.panelLabelSize * 1.2 : 0;
+  return style.margin + (spec.title ? fs * 1.6 : 0) + letter + Math.max(fs * 0.3, overhang + fs * 0.2);
+}
+
+function drawPanelLabel(svg: Svg, spec: GraphSpec, style: GraphStyle) {
+  const raw = (spec.panelLabel ?? "").trim();
+  if (!raw) return;
+  const label = style.panelLabelUpper ? raw.toUpperCase() : raw.toLowerCase();
+  svg.text(style.margin * 0.5, style.margin * 0.5 + style.panelLabelSize * 0.8, label, style.panelLabelSize, "start", ` font-weight="700" data-role="panel-label"`);
 }
 
 function finish(svg: Svg, width: number, height: number, layout: Layout): Rendered {

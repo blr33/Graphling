@@ -33,7 +33,8 @@ Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the r
   - Drag the Y (or X) axis to rescale it; drag the corner to resize the graph.
   - Click a group to select it, Shift-click for more, double-click or Ctrl/⌘+A for all, then recolor them in one step. Clicking a palette recolors the whole graph.
   - Significance brackets with asterisks come straight from the linked analysis, and an optional dashed line separates the control group.
-- **Journal style by default.** Graphs are drawn at print size following Nature's final-artwork rules: Arial/Helvetica, 7 pt text (never below 5 pt), 0.5 pt lines. A "Classic" style (large, bold text) is one click away. Viridis is the default palette.
+- **Journal presets.** Nature (default), Science and Cell styles follow each journal's figure rules: Arial or Helvetica at 6–7 pt, 0.5 pt lines, print-size panels, and the journal's panel letters (Nature bold lowercase "a"; Science and Cell bold capitals "A"). A "Classic" style (large, bold text) is also available. Viridis is the default palette.
+- **Starts nearly empty; examples kept separate.** A new table holds a few starter values only. The Examples menu opens six complete, synthetic datasets shaped like common chemical biology figures (target engagement with Dunnett's test, degrader DC50, viability IC50, knockdown bar graph, distributions, standard curve) in any journal style.
 - **Search everything.** Press Ctrl/⌘+K and type, for example, "error bars", "log" or "export".
 - **Copy into Illustrator.** Press Ctrl/⌘+C (or **Copy graph**) and paste into Illustrator, PowerPoint or Keynote. The desktop app puts the graph on the clipboard as vector PDF and SVG (plus a PNG fallback), so it arrives as editable shapes and text.
 - **Export.** PDF and SVG (vector), PNG at 300 dpi. Projects are plain JSON (`.graphling`).

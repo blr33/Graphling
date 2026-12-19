@@ -25,10 +25,13 @@ export interface GraphStyle {
   bracketLineWidth: number;
   bracketTick: number;
   margin: number;
+  /** Panel letter (a, b, c or A, B, C) size in points and case. */
+  panelLabelSize: number;
+  panelLabelUpper: boolean;
 }
 
 /**
- * "Journal" style, the default. Follows Nature's final-artwork rules: sans-serif
+ * Nature style, the default. Follows Nature's final-artwork rules: sans-serif
  * (Helvetica or Arial), text no larger than 7 pt and no smaller than 5 pt, and
  * lines 0.25 to 1 pt at final printed size. Science asks for about 7 pt
  * lettering, never below 5 pt. Graphs are drawn at the size they will print.
@@ -48,6 +51,24 @@ export const JOURNAL: GraphStyle = {
   bracketLineWidth: 0.5,
   bracketTick: 2,
   margin: 3,
+  panelLabelSize: 8,
+  panelLabelUpper: false,
+};
+
+/** Science: about 7 pt Helvetica lettering, lines at least 0.5 pt, panel letters A, B, C in 10 pt bold. */
+export const SCIENCE: GraphStyle = {
+  ...JOURNAL,
+  fontFamily: "Helvetica, Arial, Arimo, 'Liberation Sans', sans-serif",
+  panelLabelSize: 10,
+  panelLabelUpper: true,
+};
+
+/** Cell Press: Arial only, 6 to 8 pt at print size, capital panel letters. */
+export const CELL: GraphStyle = {
+  ...JOURNAL,
+  fontFamily: "Arial, Arimo, 'Liberation Sans', Helvetica, sans-serif",
+  panelLabelSize: 9,
+  panelLabelUpper: true,
 };
 
 export const CLASSIC: GraphStyle = {
@@ -65,6 +86,8 @@ export const CLASSIC: GraphStyle = {
   bracketLineWidth: 1,
   bracketTick: 4,
   margin: 7,
+  panelLabelSize: 18,
+  panelLabelUpper: true,
 };
 
 export interface Palette {
@@ -139,13 +162,74 @@ export function textWidth(text: string, size: number): number {
   return w * size;
 }
 
-export type StyleName = "Journal" | "Classic";
+export type StyleName = "Nature" | "Science" | "Cell" | "Classic";
 
-export const STYLES: Record<StyleName, { style: GraphStyle; label: string; fontSize: number; lineWidth: number; symbolSize: number; column: [number, number]; xy: [number, number] }> = {
-  Journal: { style: JOURNAL, label: "Journal (Nature / Science sizes)", fontSize: 7, lineWidth: 0.5, symbolSize: 3, column: [90, 85], xy: [100, 85] },
-  Classic: { style: CLASSIC, label: "Classic (large, bold)", fontSize: 14, lineWidth: 1, symbolSize: 6, column: [150, 170], xy: [200, 170] },
+export interface StylePreset {
+  style: GraphStyle;
+  label: string;
+  /** One line shown under the preset, saying where its numbers come from. */
+  note: string;
+  fontSize: number;
+  lineWidth: number;
+  symbolSize: number;
+  /** Default plot-area size in points for column and XY graphs. */
+  column: [number, number];
+  xy: [number, number];
+}
+
+const MM = 2.835;
+
+export const STYLES: Record<StyleName, StylePreset> = {
+  Nature: {
+    style: JOURNAL,
+    label: "Nature",
+    note: "Arial 7 pt, 0.5 pt lines, panel letters a, b, c. Single column 89 mm.",
+    fontSize: 7,
+    lineWidth: 0.5,
+    symbolSize: 3,
+    column: [Math.round(32 * MM), Math.round(30 * MM)],
+    xy: [Math.round(36 * MM), Math.round(30 * MM)],
+  },
+  Science: {
+    style: SCIENCE,
+    label: "Science",
+    note: "Helvetica 7 pt, 0.5 pt lines, panel letters A, B, C. Single column 57 mm.",
+    fontSize: 7,
+    lineWidth: 0.5,
+    symbolSize: 3,
+    column: [Math.round(28 * MM), Math.round(28 * MM)],
+    xy: [Math.round(32 * MM), Math.round(28 * MM)],
+  },
+  Cell: {
+    style: CELL,
+    label: "Cell",
+    note: "Arial 7 pt, 0.5 pt lines, panel letters A, B, C. Single column 85 mm.",
+    fontSize: 7,
+    lineWidth: 0.5,
+    symbolSize: 3.2,
+    column: [Math.round(30 * MM), Math.round(32 * MM)],
+    xy: [Math.round(36 * MM), Math.round(32 * MM)],
+  },
+  Classic: {
+    style: CLASSIC,
+    label: "Classic",
+    note: "Large bold text and 1 pt lines, for slides and posters.",
+    fontSize: 14,
+    lineWidth: 1,
+    symbolSize: 6,
+    column: [150, 170],
+    xy: [200, 170],
+  },
 };
 
+export const DEFAULT_STYLE: StyleName = "Nature";
+
+/** Maps saved names, including the older "Journal", to a preset name. */
+export function presetName(name: string | undefined): StyleName {
+  if (name && name in STYLES) return name as StyleName;
+  return DEFAULT_STYLE;
+}
+
 export function styleFor(name: string | undefined): GraphStyle {
-  return (STYLES as Record<string, { style: GraphStyle }>)[name ?? "Journal"]?.style ?? JOURNAL;
+  return STYLES[presetName(name)].style;
 }

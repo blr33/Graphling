@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { newColumnTable, newGraph, newXYTable, renderGraph, type GraphKind } from "@graphling/plot";
+import { DEFAULT_STYLE, STYLES, newColumnTable, newGraph, newXYTable, renderGraph, type GraphKind, type StyleName } from "@graphling/plot";
 import brand from "../../../../brand.json";
 
 export type TableKind = "column" | "xy";
@@ -7,8 +7,9 @@ export type TableKind = "column" | "xy";
 export interface StartChoice {
   table: TableKind;
   graph: GraphKind;
-  sample: boolean;
+  data: "starter" | "empty";
   replicates: number;
+  style: StyleName;
 }
 
 interface TableType {
@@ -36,25 +37,27 @@ const GRAPHS: Record<TableKind, { kind: GraphKind; name: string }[]> = {
   xy: [{ kind: "xy", name: "Points with error bars" }],
 };
 
-function Thumbnail({ table, graph }: { table: TableKind; graph: GraphKind }) {
+function Thumbnail({ table, graph, style }: { table: TableKind; graph: GraphKind; style: StyleName }) {
   const svg = useMemo(() => {
     const t = table === "column" ? newColumnTable("t", true) : newXYTable("t", true);
-    const g = newGraph(t.id, graph, "g");
+    const g = newGraph(t.id, graph, "g", "", style);
     if (t.kind === "column") t.columns.forEach((c) => (c.name = ""));
     if (t.kind === "xy") {
       t.xTitle = "";
       t.datasets = t.datasets.slice(0, 1);
     }
     return renderGraph(g, t).svg;
-  }, [table, graph]);
+  }, [table, graph, style]);
   return <div className="thumb" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen: () => void; onCancel?: () => void; cancelLabel?: string }) {
+export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen: () => void; onExamples: () => void; onCancel?: () => void; cancelLabel?: string }) {
   const [table, setTable] = useState<TableKind>("column");
   const [graph, setGraph] = useState<GraphKind>("scatter");
-  const [sample, setSample] = useState(true);
+  const [data, setData] = useState<"starter" | "empty">("starter");
   const [replicates, setReplicates] = useState(3);
+  const [style, setStyle] = useState<StyleName>(DEFAULT_STYLE);
+  const choice = (g: GraphKind = graph): StartChoice => ({ table, graph: g, data, replicates, style });
 
   const chooseTable = (k: TableKind) => {
     setTable(k);
@@ -70,6 +73,7 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
             <p>{brand.tagline}</p>
           </div>
           <div className="start-head-actions">
+            <button className="link" onClick={props.onExamples}>Browse full examples…</button>
             <button className="link" onClick={props.onOpen}>Open a project…</button>
             {props.onCancel && <button className="link" onClick={props.onCancel}>{props.cancelLabel ?? "Cancel"}</button>}
           </div>
@@ -97,9 +101,21 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
           <h2><span className="step">2</span> How do you want to graph it?</h2>
           <div className="graph-grid">
             {GRAPHS[table].map((g) => (
-              <button key={g.kind} className={`graph-card ${graph === g.kind ? "selected" : ""}`} onClick={() => setGraph(g.kind)} onDoubleClick={() => props.onCreate({ table, graph: g.kind, sample, replicates })}>
-                <Thumbnail table={table} graph={g.kind} />
+              <button key={g.kind} className={`graph-card ${graph === g.kind ? "selected" : ""}`} onClick={() => setGraph(g.kind)} onDoubleClick={() => props.onCreate(choice(g.kind))}>
+                <Thumbnail table={table} graph={g.kind} style={style} />
                 <span>{g.name}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="start-step">
+          <h2><span className="step">3</span> Which journal style?</h2>
+          <div className="style-grid">
+            {(Object.keys(STYLES) as StyleName[]).map((n) => (
+              <button key={n} className={`style-card ${style === n ? "selected" : ""}`} onClick={() => setStyle(n)}>
+                <strong>{STYLES[n].label}</strong>
+                <span>{STYLES[n].note}</span>
               </button>
             ))}
           </div>
@@ -107,10 +123,10 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
 
         <footer className="start-foot">
           <label className="radio">
-            <input type="radio" checked={sample} onChange={() => setSample(true)} /> Start with sample data
+            <input type="radio" checked={data === "starter"} onChange={() => setData("starter")} /> A few starter values
           </label>
           <label className="radio">
-            <input type="radio" checked={!sample} onChange={() => setSample(false)} /> Start with an empty table
+            <input type="radio" checked={data === "empty"} onChange={() => setData("empty")} /> Empty table
           </label>
           {table === "xy" && (
             <label className="inline">
@@ -119,7 +135,7 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
             </label>
           )}
           <span className="spacer" />
-          <button className="primary" onClick={() => props.onCreate({ table, graph, sample, replicates })}>Create</button>
+          <button className="primary" onClick={() => props.onCreate(choice())}>Create</button>
         </footer>
       </div>
     </div>

@@ -15,7 +15,7 @@ interface Props {
 }
 
 /** Screen pixels per point at 100% zoom: journal-size graphs are small, so they are shown larger. */
-const baseScale = (g: GraphSpec) => (g.styleName === "Classic" ? 1.6 : 3);
+const baseScale = (g: GraphSpec) => (g.styleName === "Classic" ? 1.6 : 2.6);
 
 export function GraphView(p: Props) {
   const { spec, table } = p;

@@ -1,5 +1,5 @@
 import type { Analysis, ColumnTable, GraphKind, GraphSpec, Project, XYTable } from "./model";
-import { DEFAULT_PALETTE, STYLES } from "./style";
+import { DEFAULT_PALETTE, DEFAULT_STYLE, STYLES, type StyleName } from "./style";
 
 let counter = 0;
 export function uid(prefix: string): string {
@@ -13,8 +13,22 @@ export function emptyProject(name = "Untitled"): Project {
 
 const blank = (n: number) => Array.from({ length: n }, () => null);
 
-export function newColumnTable(name: string, sample: boolean): ColumnTable {
-  if (sample) {
+/** "starter" gives a few values to show the layout; full datasets live in examples.ts. */
+export type StartData = "starter" | "empty";
+
+export function newColumnTable(name: string, sample: boolean | StartData): ColumnTable {
+  if (sample === "starter") {
+    return {
+      id: uid("t"),
+      kind: "column",
+      name,
+      columns: [
+        { id: uid("c"), name: "Control", values: [1.0, 1.1, 0.92] },
+        { id: uid("c"), name: "Treated", values: [1.6, 1.45, 1.72] },
+      ],
+    };
+  }
+  if (sample === true) {
     return {
       id: uid("t"),
       kind: "column",
@@ -35,8 +49,22 @@ export function newColumnTable(name: string, sample: boolean): ColumnTable {
   };
 }
 
-export function newXYTable(name: string, sample: boolean, replicates = 3): XYTable {
-  if (sample) {
+export function newXYTable(name: string, sample: boolean | StartData, replicates = 3): XYTable {
+  if (sample === "starter") {
+    const x = [-9, -8, -7, -6, -5];
+    const base = [3, 12, 48, 88, 98];
+    const jitter = [0, 3, -2, 2, -3, 1];
+    return {
+      id: uid("t"),
+      kind: "xy",
+      name,
+      xTitle: "log[compound] (M)",
+      x,
+      replicates,
+      datasets: [{ id: uid("d"), name: "Compound", values: Array.from({ length: replicates }, (_, r) => base.map((b, i) => b + jitter[(i + r) % jitter.length])) }],
+    };
+  }
+  if (sample === true) {
     const x = [-9, -8.5, -8, -7.5, -7, -6.5, -6, -5.5, -5];
     const curve = (v: number, top: number, logec: number) => 4 + (top - 4) / (1 + Math.pow(10, (logec - v) * 1.1));
     const noise = [0.8, -1.5, 2.1, -0.4, 1.2, -2.3, 0.5, 1.7, -0.9, 2.4, -1.1, 0.3, -1.8, 1.4, -0.6, 0.9, -2.0, 1.0];
@@ -67,9 +95,9 @@ export function newXYTable(name: string, sample: boolean, replicates = 3): XYTab
   };
 }
 
-export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle = ""): GraphSpec {
+export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle = "", styleName: StyleName = DEFAULT_STYLE): GraphSpec {
   const xy = kind === "xy";
-  const st = STYLES.Journal;
+  const st = STYLES[styleName];
   return {
     id: uid("g"),
     name,
@@ -87,7 +115,7 @@ export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle 
     lineWidth: st.lineWidth,
     fontSize: st.fontSize,
     palette: DEFAULT_PALETTE,
-    styleName: "Journal",
+    styleName,
     series: {},
     controlSeparator: false,
     showBrackets: true,

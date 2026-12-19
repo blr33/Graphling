@@ -182,3 +182,18 @@ kbd { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; paddin
 .palette-box li em { color: var(--muted); font-size: 11px; font-style: normal; }
 .palette-box li.empty { color: var(--muted); cursor: default; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1d2330; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 20; }
+
+.style-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.style-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px; border-radius: 10px; }
+.style-card span { color: var(--muted); font-size: 12px; }
+.style-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.modal.wide { width: min(980px, 95vw); max-height: 92vh; overflow: auto; }
+.examples-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.examples-head h2 { margin: 0; }
+.seg.small { margin: 0; }
+.seg.small button { padding: 3px 12px; }
+.example-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.example-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px; border-radius: 10px; }
+.example-card .thumb { align-self: center; }
+.example-card .thumb svg { width: 230px; height: auto; }
+.example-card span { color: var(--muted); font-size: 12px; }

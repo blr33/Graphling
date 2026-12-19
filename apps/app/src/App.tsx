@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  buildExample,
   emptyProject,
   newAnalysis,
   newColumnTable,
   newGraph,
   newXYTable,
   PALETTES,
+  STYLES,
   renderGraph,
   type Analysis,
   type AnalysisType,
   type DataTable,
   type GraphSpec,
   type Project,
+  type StyleName,
 } from "@graphling/plot";
 import brand from "../../../brand.json";
 import { runAnalysis, type AnalysisOutput } from "./analysis";
 import { AnalyzeDialog } from "./components/AnalyzeDialog";
+import { ExamplesDialog } from "./components/ExamplesDialog";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FormatPanel } from "./components/FormatPanel";
 import { GraphView } from "./components/GraphView";
@@ -46,6 +50,7 @@ export function App() {
   const [start, setStart] = useState<"project" | "table" | null>("project");
   const [analyzeFor, setAnalyzeFor] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
+  const [examples, setExamples] = useState(false);
   const [selectedSeries, setSelectedSeries] = useState<string[]>([]);
   const [zoom, setZoom] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
@@ -83,24 +88,29 @@ export function App() {
   const create = (c: StartChoice) => {
     const base = start === "table" ? project : emptyProject();
     const n = base.tables.length + 1;
-    const t = c.table === "column" ? newColumnTable(`Data ${n}`, c.sample) : newXYTable(`Data ${n}`, c.sample, c.replicates);
-    const g = newGraph(t.id, c.graph, `Graph ${n}`, c.sample ? (c.table === "column" ? "Response (units)" : "Response (%)") : "");
-    const analyses: Analysis[] = [];
-    if (c.sample && t.kind === "column") {
-      t.controlId = t.columns[0].id;
-      const a = newAnalysis(t.id, "anova", "One-way ANOVA with Dunnett", { posthoc: "Dunnett" });
-      analyses.push(a);
-      g.analysisId = a.id;
-      g.controlSeparator = true;
-    } else if (c.sample && t.kind === "xy") {
-      const a = newAnalysis(t.id, "fourpl", "Dose-response curve");
-      analyses.push(a);
-      g.analysisId = a.id;
-    }
-    const next: Project = { ...base, tables: [...base.tables, t], analyses: [...base.analyses, ...analyses], graphs: [...base.graphs, g] };
+    const t = c.table === "column" ? newColumnTable(`Data ${n}`, c.data) : newXYTable(`Data ${n}`, c.data, c.replicates);
+    const g = newGraph(t.id, c.graph, `Graph ${n}`, c.data === "starter" ? (c.table === "column" ? "Fold change" : "Response (%)") : "", c.style);
+    const next: Project = { ...base, tables: [...base.tables, t], graphs: [...base.graphs, g] };
     if (start === "table") update(() => next);
     else replace(next);
-    setSel({ type: c.sample ? "graph" : "table", id: c.sample ? g.id : t.id });
+    setSel({ type: c.data === "starter" ? "graph" : "table", id: c.data === "starter" ? g.id : t.id });
+    setStart(null);
+  };
+
+  const openExample = (id: string, style: StyleName) => {
+    const b = buildExample(id, style);
+    const keep = start === "project" && !project.tables.length ? emptyProject() : project;
+    const taken = new Set(keep.graphs.map((g) => g.name));
+    b.graphs.forEach((g) => {
+      let name = g.name;
+      for (let k = 2; taken.has(name); k++) name = `${g.name} ${k}`;
+      taken.add((g.name = name));
+    });
+    const next: Project = { ...keep, tables: [...keep.tables, ...b.tables], analyses: [...keep.analyses, ...b.analyses], graphs: [...keep.graphs, ...b.graphs] };
+    if (keep === project) update(() => next);
+    else replace(next);
+    setSel({ type: "graph", id: b.graphs[0].id });
+    setExamples(false);
     setStart(null);
   };
 
@@ -204,6 +214,7 @@ export function App() {
       { id: "new-table", label: "New data table and graph", hint: "add create", run: () => setStart("table") },
       { id: "new-project", label: "New project", hint: "start over", run: () => setStart("project") },
       { id: "open", label: "Open project…", hint: "file load", run: open },
+      { id: "examples", label: "Open example data…", hint: "sample demo nature science cell", run: () => setExamples(true) },
       { id: "save", label: "Save project…", hint: "file", run: save },
       { id: "undo", label: "Undo", run: undo },
       { id: "redo", label: "Redo", run: redo },
@@ -230,6 +241,10 @@ export function App() {
         c.push({ id: `err-${e[0]}`, label: `Error bars: ${e[1]}`, hint: "error bars", run: () => ug((g) => ({ ...g, errorBars: e[0] })) });
       for (const k of ["scatter", "bar", "box"] as const)
         if (currentTable?.kind === "column") c.push({ id: `kind-${k}`, label: `Graph type: ${k === "scatter" ? "dot plot" : k === "bar" ? "bar graph" : "box and whiskers"}`, hint: "change", run: () => ug((g) => ({ ...g, kind: k })) });
+      for (const n of Object.keys(STYLES) as StyleName[]) {
+        const st = STYLES[n];
+        c.push({ id: `style-${n}`, label: `Style: ${st.label}`, hint: "journal preset font size", run: () => ug((g) => ({ ...g, styleName: n, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: (g.kind === "xy" ? st.xy : st.column)[0], plotHeight: (g.kind === "xy" ? st.xy : st.column)[1] })) });
+      }
       for (const p of PALETTES) c.push({ id: `pal-${p.name}`, label: `Colors: ${p.name}`, hint: "palette color scheme", run: () => ug((g) => ({ ...g, palette: p.name, series: {} })) });
     }
     return c;
@@ -288,6 +303,7 @@ export function App() {
       <header className="toolbar">
         <strong className="brand">{brand.name}</strong>
         <button onClick={() => setStart("table")}>+ New table</button>
+        <button onClick={() => setExamples(true)}>Examples</button>
         <button onClick={open}>Open</button>
         <button onClick={save} disabled={!project.tables.length}>Save</button>
         <span className="sep" />
@@ -358,6 +374,7 @@ export function App() {
         <StartScreen
           onCreate={create}
           onOpen={open}
+          onExamples={() => setExamples(true)}
           onCancel={project.tables.length ? () => setStart(null) : resume ? () => (replace(resume), setSel(resume.graphs[0] ? { type: "graph", id: resume.graphs[0].id } : { type: "table", id: resume.tables[0].id }), setStart(null)) : undefined}
           cancelLabel={project.tables.length ? "Cancel" : resume ? "Continue last project" : undefined}
         />
@@ -365,6 +382,7 @@ export function App() {
       {analyzeFor && table(analyzeFor) && (
         <AnalyzeDialog table={table(analyzeFor)!} onClose={() => setAnalyzeFor(null)} onRun={(type, name, opts) => runNew(analyzeFor, type, name, opts)} />
       )}
+      {examples && <ExamplesDialog onOpen={openExample} onClose={() => setExamples(false)} />}
       {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
       {message && <div className="toast">{message}</div>}
     </div>

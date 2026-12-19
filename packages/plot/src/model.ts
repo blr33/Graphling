@@ -80,8 +80,10 @@ export interface GraphSpec {
   lineWidth: number;
   fontSize: number;
   palette: string;
-  /** Overall look: "Journal" (Nature/Science sizes, the default) or "Classic" (large, bold). */
-  styleName?: "Journal" | "Classic";
+  /** Preset: "Nature" (the default), "Science", "Cell" or "Classic". Older files may say "Journal", read as Nature. */
+  styleName?: string;
+  /** Panel letter drawn at the top left, such as "a" or "B". Empty for none. */
+  panelLabel?: string;
   /** Per-series overrides, keyed by column or data set id. */
   series: Record<string, SeriesFormat>;
   /** Draw a vertical line after the control group. */
