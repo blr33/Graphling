@@ -5,9 +5,10 @@
   Typed data tables, live-linked analyses and publication-ready graphs, with an interface built around direct manipulation.</p>
 
   <p>
-    <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS.dmg"><img src="assets/btn-download-mac.svg" alt="Download for Mac" height="42" /></a>
+    <a href="https://blr33.github.io/Facet/"><img src="assets/btn-download.svg" alt="Download Facet" height="42" /></a>
   </p>
-  <p><sub><a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS.dmg"><strong>Facet-macOS.dmg</strong></a> (Apple Silicon and Intel) · <a href="https://github.com/blr33/Facet/releases">All releases</a></sub></p>
+  <p><sub>The download page detects your computer (including Apple Silicon or Intel Macs) and offers the right installer.<br/>
+  Direct links: <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS-AppleSilicon.dmg">Mac, Apple Silicon</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS-Intel.dmg">Mac, Intel</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-Windows-Setup.exe">Windows (.exe)</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-Linux.AppImage">Linux (AppImage)</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-Linux.deb">Linux (.deb)</a> · <a href="https://github.com/blr33/Facet/releases">All releases</a></sub></p>
 </div>
 
 > **Working name.** "Facet" is a placeholder. The name lives in `brand.json`; run `node scripts/rename.mjs` after changing it.
@@ -16,11 +17,13 @@
 
 ![A dot plot with Dunnett's comparisons against a marked control](assets/screenshot-graph.png)
 
-## Install on a Mac
+## Install
 
-1. Download **[Facet-macOS.dmg](https://github.com/blr33/Facet/releases/latest/download/Facet-macOS.dmg)**.
-2. Open it and drag **Facet** into **Applications**.
-3. The app is not yet signed by Apple. The first time you open it, macOS will block it: open **System Settings → Privacy & Security** and click **Open Anyway**. (Or run `xattr -dr com.apple.quarantine /Applications/Facet.app`.)
+Open the **[download page](https://blr33.github.io/Facet/)**. It picks the right file for your computer: on a Mac it checks whether you have Apple Silicon or an Intel processor (in Chrome, Edge and Firefox; Safari hides this, so Safari visitors get the universal Mac build, which runs on both).
+
+- **Mac:** open the `.dmg` and drag **Facet** into **Applications**. The app is not yet signed by Apple, so the first time, open **System Settings → Privacy & Security** and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/Facet.app`).
+- **Windows:** run `Facet-Windows-Setup.exe`. If SmartScreen warns about an unknown publisher, choose **More info → Run anyway**.
+- **Linux:** make `Facet-Linux.AppImage` executable and run it, or install `Facet-Linux.deb`.
 
 ## What it does
 
@@ -59,7 +62,7 @@ npm run tauri -w @facet/desktop -- dev   # the desktop app (needs Rust)
 | `apps/desktop` | The Tauri desktop shell |
 | `tools/reference` | Script that generates the SciPy reference results |
 
-Every push to `main` builds the Mac `.dmg` and publishes it as the latest release, which is what the download button serves.
+Every push to `main` builds installers for Mac (Apple Silicon, Intel and universal), Windows and Linux and publishes them as the latest release under fixed file names. The download page in `site/` is published with GitHub Pages.
 
 ## License
 
