@@ -1,0 +1,227 @@
+import { useState } from "react";
+import { PALETTES, STYLES, paletteSwatches, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@facet/plot";
+
+type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
+
+const MM = 2.835; // points per millimetre
+
+function NumField(props: { label: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: number }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className="field">
+      <span>{props.label}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        placeholder={props.placeholder ?? "Auto"}
+        value={draft ?? (props.value === null ? "" : String(props.value))}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          if (draft === null) return;
+          const t = draft.trim();
+          const v = t === "" ? null : Number(t);
+          props.onChange(v === null || Number.isFinite(v) ? v : props.value);
+          setDraft(null);
+        }}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      />
+    </label>
+  );
+}
+
+export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses: Analysis[]; selected: string[]; setSelected: (ids: string[]) => void; update: GraphUpdate }) {
+  const { spec, table, update } = props;
+  const [more, setMore] = useState(false);
+  const ids = table.kind === "column" ? table.columns.map((c) => c.id) : table.datasets.map((d) => d.id);
+  const names = table.kind === "column" ? table.columns.map((c) => c.name) : table.datasets.map((d) => d.name);
+  const targets = props.selected.length ? props.selected : ids;
+  const firstIndex = Math.max(0, ids.indexOf(targets[0]));
+  const currentColor = seriesColor(spec.palette, firstIndex, ids.length, spec.series[targets[0]]?.color);
+  const setSeries = (patch: SeriesFormat, key: string) =>
+    update((g) => {
+      const series = { ...g.series };
+      for (const id of targets) series[id] = { ...series[id], ...patch };
+      return { ...g, series };
+    }, key);
+  const isColumn = table.kind === "column";
+  const tableAnalyses = props.analyses.filter((a) => a.tableId === table.id && (isColumn ? ["ttest", "mannwhitney", "anova"].includes(a.type) : ["linear", "fourpl"].includes(a.type)));
+
+  return (
+    <aside className="format">
+      <h3>Format graph</h3>
+
+      {isColumn && (
+        <div className="seg" role="group" aria-label="Graph type">
+          {(["scatter", "bar", "box"] as const).map((kd) => (
+            <button key={kd} className={spec.kind === kd ? "on" : ""} onClick={() => update((g) => ({ ...g, kind: kd, showPoints: kd === "scatter" ? g.showPoints : g.showPoints, errorBars: kd === "box" ? "none" : g.errorBars === "none" ? "SD" : g.errorBars }))}>
+              {kd === "scatter" ? "Dot plot" : kd === "bar" ? "Bar" : "Box"}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <section>
+        <h4>Style</h4>
+        <select
+          value={spec.styleName ?? "Journal"}
+          onChange={(e) => {
+            const name = e.target.value as StyleName;
+            const st = STYLES[name];
+            const [w, h] = spec.kind === "xy" ? st.xy : st.column;
+            update((g) => ({ ...g, styleName: name, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: w, plotHeight: h }));
+          }}
+        >
+          {(Object.keys(STYLES) as StyleName[]).map((n) => (
+            <option key={n} value={n}>{STYLES[n].label}</option>
+          ))}
+        </select>
+        {(spec.styleName ?? "Journal") === "Journal" && <p className="note">Drawn at print size: 7 pt text, 0.5 pt lines. A Nature single column is 89 mm wide.</p>}
+      </section>
+
+      <section>
+        <h4>Colors</h4>
+        <div className="palettes">
+          {PALETTES.map((pal) => (
+            <button
+              key={pal.name}
+              className={`palette ${spec.palette === pal.name ? "on" : ""}`}
+              title={`Recolor the whole graph with ${pal.name}`}
+              onClick={() => update((g) => ({ ...g, palette: pal.name, series: Object.fromEntries(Object.entries(g.series).map(([k, v]) => [k, { ...v, color: undefined }])) }))}
+            >
+              <span className="swatches">
+                {paletteSwatches(pal.name, 6).map((c, i) => (
+                  <i key={i} style={{ background: c }} />
+                ))}
+              </span>
+              <span>{pal.name}</span>
+            </button>
+          ))}
+        </div>
+        <div className="color-row">
+          <input type="color" value={currentColor} onChange={(e) => setSeries({ color: e.target.value }, "color")} aria-label="Color" />
+          <span>
+            {props.selected.length === 0 ? "All groups" : props.selected.length === ids.length ? "All groups (selected)" : `${props.selected.length} selected: ${props.selected.map((id) => names[ids.indexOf(id)]).filter(Boolean).join(", ")}`}
+          </span>
+        </div>
+        <div className="row-buttons">
+          <button onClick={() => props.setSelected(ids)}>Select all</button>
+          <button onClick={() => props.setSelected([])} disabled={!props.selected.length}>Clear selection</button>
+        </div>
+      </section>
+
+      <section>
+        <h4>Error bars</h4>
+        <select value={spec.errorBars} onChange={(e) => update((g) => ({ ...g, errorBars: e.target.value as ErrorKind }))} disabled={spec.kind === "box"}>
+          <option value="SD">Mean ± SD</option>
+          <option value="SEM">Mean ± SEM</option>
+          <option value="CI95">Mean with 95% CI</option>
+          <option value="range">Mean with range</option>
+          <option value="none">None</option>
+        </select>
+      </section>
+
+      <section>
+        <h4>Y axis</h4>
+        <label className="field wide">
+          <span>Title</span>
+          <input value={spec.yAxis.title} onChange={(e) => update((g) => ({ ...g, yAxis: { ...g.yAxis, title: e.target.value } }), "ytitle")} />
+        </label>
+        <div className="pair">
+          <NumField label="Minimum" value={spec.yAxis.min} onChange={(v) => update((g) => ({ ...g, yAxis: { ...g.yAxis, min: v } }))} />
+          <NumField label="Maximum" value={spec.yAxis.max} onChange={(v) => update((g) => ({ ...g, yAxis: { ...g.yAxis, max: v } }))} />
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={spec.yAxis.scale === "log10"} onChange={(e) => update((g) => ({ ...g, yAxis: { ...g.yAxis, scale: e.target.checked ? "log10" : "linear", min: null, max: null } }))} /> Log scale
+        </label>
+        {(spec.yAxis.min !== null || spec.yAxis.max !== null) && (
+          <button className="link" onClick={() => update((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null } }))}>Reset to automatic range</button>
+        )}
+      </section>
+
+      <section>
+        <h4>X axis</h4>
+        <label className="field wide">
+          <span>Title</span>
+          <input value={spec.xAxis.title} placeholder={table.kind === "xy" ? table.xTitle : ""} onChange={(e) => update((g) => ({ ...g, xAxis: { ...g.xAxis, title: e.target.value } }), "xtitle")} />
+        </label>
+        {!isColumn && (
+          <div className="pair">
+            <NumField label="Minimum" value={spec.xAxis.min} onChange={(v) => update((g) => ({ ...g, xAxis: { ...g.xAxis, min: v } }))} />
+            <NumField label="Maximum" value={spec.xAxis.max} onChange={(v) => update((g) => ({ ...g, xAxis: { ...g.xAxis, max: v } }))} />
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h4>Size</h4>
+        <div className="pair">
+          <NumField label="Width (mm)" value={Math.round(spec.plotWidth / MM)} onChange={(v) => v && update((g) => ({ ...g, plotWidth: Math.max(30, v * MM) }))} placeholder="" />
+          <NumField label="Height (mm)" value={Math.round(spec.plotHeight / MM)} onChange={(v) => v && update((g) => ({ ...g, plotHeight: Math.max(30, v * MM) }))} placeholder="" />
+        </div>
+        {isColumn && (
+          <label className="field wide">
+            <span>{spec.kind === "scatter" ? "Mean line width" : "Bar width"}: {Math.round(spec.barWidth * 100)}%</span>
+            <input type="range" min={10} max={100} value={Math.round(spec.barWidth * 100)} onChange={(e) => update((g) => ({ ...g, barWidth: Number(e.target.value) / 100 }), "barWidth")} />
+          </label>
+        )}
+      </section>
+
+      {isColumn && (
+        <section>
+          <h4>Groups</h4>
+          {spec.kind !== "scatter" && (
+            <label className="check">
+              <input type="checkbox" checked={spec.showPoints} onChange={(e) => update((g) => ({ ...g, showPoints: e.target.checked }))} /> Show individual points
+            </label>
+          )}
+          <label className="check" title={table.kind === "column" && !table.controlId ? "Mark a control column in the data table first." : ""}>
+            <input type="checkbox" disabled={table.kind === "column" && !table.controlId} checked={spec.controlSeparator} onChange={(e) => update((g) => ({ ...g, controlSeparator: e.target.checked }))} /> Line after the control group
+          </label>
+          {table.kind === "column" && !table.controlId && <p className="note">Tick “Control” above a column in the data table to enable this.</p>}
+        </section>
+      )}
+
+      <section>
+        <h4>{isColumn ? "Significance" : "Fitted curve"}</h4>
+        <select value={spec.analysisId ?? ""} onChange={(e) => update((g) => ({ ...g, analysisId: e.target.value || undefined }))}>
+          <option value="">{tableAnalyses.length ? "None" : "No analysis yet — use Analyze"}</option>
+          {tableAnalyses.map((a) => (
+            <option key={a.id} value={a.id}>{a.name}</option>
+          ))}
+        </select>
+        {isColumn && spec.analysisId && (
+          <label className="check">
+            <input type="checkbox" checked={spec.showBrackets} onChange={(e) => update((g) => ({ ...g, showBrackets: e.target.checked }))} /> Show brackets with asterisks
+          </label>
+        )}
+      </section>
+
+      <button className="more-toggle" onClick={() => setMore(!more)}>{more ? "▾ Fewer options" : "▸ More options"}</button>
+      {more && (
+        <section>
+          <label className="field wide">
+            <span>Graph title</span>
+            <input value={spec.title} onChange={(e) => update((g) => ({ ...g, title: e.target.value }), "title")} />
+          </label>
+          <div className="pair">
+            <NumField label="Font size (pt)" value={spec.fontSize} onChange={(v) => v && update((g) => ({ ...g, fontSize: Math.max(6, Math.min(36, v)) }))} placeholder="" />
+            <NumField label="Symbol size (pt)" value={spec.symbolSize} onChange={(v) => v && update((g) => ({ ...g, symbolSize: Math.max(1, Math.min(20, v)) }))} placeholder="" />
+          </div>
+          <div className="pair">
+            <NumField label="Line width (pt)" value={spec.lineWidth} onChange={(v) => v && update((g) => ({ ...g, lineWidth: Math.max(0.25, Math.min(5, v)) }))} placeholder="" />
+            <label className="field">
+              <span>Symbol shape</span>
+              <select value={spec.series[targets[0]]?.symbol ?? ""} onChange={(e) => setSeries({ symbol: (e.target.value || undefined) as SeriesFormat["symbol"] }, "symbol")}>
+                <option value="">Default</option>
+                <option value="circle">Circle</option>
+                <option value="square">Square</option>
+                <option value="triangle">Triangle</option>
+                <option value="diamond">Diamond</option>
+              </select>
+            </label>
+          </div>
+        </section>
+      )}
+    </aside>
+  );
+}

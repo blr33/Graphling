@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  emptyProject,
+  newAnalysis,
+  newColumnTable,
+  newGraph,
+  newXYTable,
+  PALETTES,
+  renderGraph,
+  type Analysis,
+  type AnalysisType,
+  type DataTable,
+  type GraphSpec,
+  type Project,
+} from "@facet/plot";
+import brand from "../../../brand.json";
+import { runAnalysis, type AnalysisOutput } from "./analysis";
+import { AnalyzeDialog } from "./components/AnalyzeDialog";
+import { CommandPalette, type Command } from "./components/CommandPalette";
+import { FormatPanel } from "./components/FormatPanel";
+import { GraphView } from "./components/GraphView";
+import { ResultsView } from "./components/ResultsView";
+import { StartScreen, type StartChoice } from "./components/StartScreen";
+import { TableView } from "./components/TableView";
+import { exportPdf, exportPng, exportSvg } from "./export";
+import { openTextFile, saveFile } from "./fileio";
+import { useProject } from "./store";
+
+type Sel = { type: "table" | "analysis" | "graph"; id: string } | null;
+const AUTOSAVE = "facet-autosave";
+
+function loadAutosave(): Project | null {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Project;
+    return p.format === "facet-project" && p.tables.length ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+export function App() {
+  const { project, update, replace, undo, redo, canUndo, canRedo } = useProject(emptyProject());
+  const [sel, setSel] = useState<Sel>(null);
+  const [start, setStart] = useState<"project" | "table" | null>("project");
+  const [analyzeFor, setAnalyzeFor] = useState<string | null>(null);
+  const [palette, setPalette] = useState(false);
+  const [selectedSeries, setSelectedSeries] = useState<string[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [message, setMessage] = useState<string | null>(null);
+  const [resume] = useState(loadAutosave);
+
+  useEffect(() => {
+    if (project.tables.length) localStorage.setItem(AUTOSAVE, JSON.stringify(project));
+  }, [project]);
+
+  useEffect(() => {
+    if (!message) return;
+    const t = setTimeout(() => setMessage(null), 3500);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  const outputs = useMemo(() => {
+    const m = new Map<string, AnalysisOutput>();
+    for (const a of project.analyses) m.set(a.id, runAnalysis(a, project.tables.find((t) => t.id === a.tableId)));
+    return m;
+  }, [project.analyses, project.tables]);
+
+  const table = (id: string | undefined) => project.tables.find((t) => t.id === id);
+  const currentGraph = sel?.type === "graph" ? project.graphs.find((g) => g.id === sel.id) : undefined;
+  const currentTable = sel?.type === "table" ? table(sel.id) : currentGraph ? table(currentGraph.tableId) : sel?.type === "analysis" ? table(project.analyses.find((a) => a.id === sel.id)?.tableId) : undefined;
+
+  const updateTable = useCallback(
+    (id: string) => (fn: (t: DataTable) => DataTable, key?: string) => update((p) => ({ ...p, tables: p.tables.map((t) => (t.id === id ? fn(t) : t)) }), key ? `${id}-${key}` : undefined),
+    [update],
+  );
+  const updateGraph = useCallback(
+    (id: string) => (fn: (g: GraphSpec) => GraphSpec, key?: string) => update((p) => ({ ...p, graphs: p.graphs.map((g) => (g.id === id ? fn(g) : g)) }), key ? `${id}-${key}` : undefined),
+    [update],
+  );
+
+  const create = (c: StartChoice) => {
+    const base = start === "table" ? project : emptyProject();
+    const n = base.tables.length + 1;
+    const t = c.table === "column" ? newColumnTable(`Data ${n}`, c.sample) : newXYTable(`Data ${n}`, c.sample, c.replicates);
+    const g = newGraph(t.id, c.graph, `Graph ${n}`, c.sample ? (c.table === "column" ? "Response (units)" : "Response (%)") : "");
+    const analyses: Analysis[] = [];
+    if (c.sample && t.kind === "column") {
+      t.controlId = t.columns[0].id;
+      const a = newAnalysis(t.id, "anova", "One-way ANOVA with Dunnett", { posthoc: "Dunnett" });
+      analyses.push(a);
+      g.analysisId = a.id;
+      g.controlSeparator = true;
+    } else if (c.sample && t.kind === "xy") {
+      const a = newAnalysis(t.id, "fourpl", "Dose-response curve");
+      analyses.push(a);
+      g.analysisId = a.id;
+    }
+    const next: Project = { ...base, tables: [...base.tables, t], analyses: [...base.analyses, ...analyses], graphs: [...base.graphs, g] };
+    if (start === "table") update(() => next);
+    else replace(next);
+    setSel({ type: c.sample ? "graph" : "table", id: c.sample ? g.id : t.id });
+    setStart(null);
+  };
+
+  const addGraph = (t: DataTable) => {
+    const n = project.graphs.length + 1;
+    const g = newGraph(t.id, t.kind === "column" ? "scatter" : "xy", `Graph ${n}`);
+    update((p) => ({ ...p, graphs: [...p.graphs, g] }));
+    setSel({ type: "graph", id: g.id });
+  };
+
+  const runNew = (tableId: string, type: AnalysisType, name: string, options: Analysis["options"]) => {
+    const a = newAnalysis(tableId, type, name, options);
+    update((p) => ({
+      ...p,
+      analyses: [...p.analyses, a],
+      // Graphs of this table with no linked analysis start showing this one.
+      graphs: p.graphs.map((g) => (g.tableId === tableId && !g.analysisId && type !== "descriptive" ? { ...g, analysisId: a.id } : g)),
+    }));
+    setAnalyzeFor(null);
+    setSel({ type: "analysis", id: a.id });
+  };
+
+  const remove = (s: NonNullable<Sel>) => {
+    update((p) => {
+      if (s.type === "table") {
+        return {
+          ...p,
+          tables: p.tables.filter((t) => t.id !== s.id),
+          analyses: p.analyses.filter((a) => a.tableId !== s.id),
+          graphs: p.graphs.filter((g) => g.tableId !== s.id),
+        };
+      }
+      if (s.type === "analysis") return { ...p, analyses: p.analyses.filter((a) => a.id !== s.id), graphs: p.graphs.map((g) => (g.analysisId === s.id ? { ...g, analysisId: undefined } : g)) };
+      return { ...p, graphs: p.graphs.filter((g) => g.id !== s.id) };
+    });
+    setSel(null);
+  };
+
+  const rename = (s: NonNullable<Sel>, name: string) =>
+    update(
+      (p) =>
+        s.type === "table"
+          ? { ...p, tables: p.tables.map((t) => (t.id === s.id ? { ...t, name } : t)) }
+          : s.type === "analysis"
+            ? { ...p, analyses: p.analyses.map((a) => (a.id === s.id ? { ...a, name } : a)) }
+            : { ...p, graphs: p.graphs.map((g) => (g.id === s.id ? { ...g, name } : g)) },
+      `rename-${s.id}`,
+    );
+
+  const save = async () => {
+    const ok = await saveFile(`${project.name || "Untitled"}.${brand.fileExtension}`, JSON.stringify(project, null, 1), brand.fileExtension, `${brand.name} project`);
+    if (ok) setMessage("Project saved.");
+  };
+
+  const open = async () => {
+    const f = await openTextFile([brand.fileExtension, "json"], `${brand.name} project`);
+    if (!f) return;
+    try {
+      const p = JSON.parse(f.text) as Project;
+      if (p.format !== "facet-project") throw new Error("This is not a project file.");
+      replace({ ...p, name: f.name.replace(/\.[^.]+$/, "") });
+      setSel(p.graphs[0] ? { type: "graph", id: p.graphs[0].id } : p.tables[0] ? { type: "table", id: p.tables[0].id } : null);
+      setStart(null);
+    } catch (e) {
+      setMessage(`Could not open the file: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const graphExtras = (g: GraphSpec) => {
+    const out = g.analysisId ? outputs.get(g.analysisId) : undefined;
+    return { brackets: out?.brackets ?? [], fits: out?.fits ?? [] };
+  };
+  const extras = useMemo(() => (currentGraph ? graphExtras(currentGraph) : { brackets: [], fits: [] }), [currentGraph, outputs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const doExport = async (fmt: "svg" | "png" | "pdf") => {
+    if (!currentGraph || !currentTable) {
+      setMessage("Select a graph to export.");
+      return;
+    }
+    const svg = renderGraph(currentGraph, currentTable, extras).svg;
+    try {
+      const ok = fmt === "svg" ? await exportSvg(svg, currentGraph.name) : fmt === "png" ? await exportPng(svg, currentGraph.name, 300) : await exportPdf(svg, currentGraph.name);
+      if (ok) setMessage(`Exported ${currentGraph.name} as ${fmt.toUpperCase()}.`);
+    } catch (e) {
+      setMessage(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const commands: Command[] = useMemo(() => {
+    const c: Command[] = [
+      { id: "new-table", label: "New data table and graph", hint: "add create", run: () => setStart("table") },
+      { id: "new-project", label: "New project", hint: "start over", run: () => setStart("project") },
+      { id: "open", label: "Open project…", hint: "file load", run: open },
+      { id: "save", label: "Save project…", hint: "file", run: save },
+      { id: "undo", label: "Undo", run: undo },
+      { id: "redo", label: "Redo", run: redo },
+    ];
+    if (currentTable) {
+      c.push({ id: "analyze", label: `Analyze ${currentTable.name}…`, hint: "statistics test t test anova regression fit", run: () => setAnalyzeFor(currentTable.id) });
+      c.push({ id: "graph", label: `New graph of ${currentTable.name}`, hint: "add", run: () => addGraph(currentTable) });
+    }
+    if (currentGraph) {
+      const ug = updateGraph(currentGraph.id);
+      c.push(
+        { id: "exp-svg", label: "Export graph as SVG", hint: "vector save", run: () => doExport("svg") },
+        { id: "exp-pdf", label: "Export graph as PDF", hint: "vector save", run: () => doExport("pdf") },
+        { id: "exp-png", label: "Export graph as PNG (300 dpi)", hint: "image save", run: () => doExport("png") },
+        { id: "log-y", label: currentGraph.yAxis.scale === "log10" ? "Use linear Y axis" : "Use log scale on Y axis", hint: "logarithmic axis", run: () => ug((g) => ({ ...g, yAxis: { ...g.yAxis, scale: g.yAxis.scale === "log10" ? "linear" : "log10", min: null, max: null } })) },
+        { id: "auto-y", label: "Automatic Y axis range", hint: "reset rescale", run: () => ug((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null } })) },
+        { id: "brackets", label: currentGraph.showBrackets ? "Hide significance brackets" : "Show significance brackets", hint: "asterisks stars p value", run: () => ug((g) => ({ ...g, showBrackets: !g.showBrackets })) },
+        { id: "sep", label: currentGraph.controlSeparator ? "Hide control separator line" : "Show control separator line", hint: "vertical line control", run: () => ug((g) => ({ ...g, controlSeparator: !g.controlSeparator })) },
+        { id: "points", label: currentGraph.showPoints ? "Hide individual points" : "Show individual points", hint: "dots", run: () => ug((g) => ({ ...g, showPoints: !g.showPoints })) },
+        { id: "selall", label: "Select all groups", hint: "color", run: () => setSelectedSeries(currentGraph && currentTable ? (currentTable.kind === "column" ? currentTable.columns.map((x) => x.id) : currentTable.datasets.map((x) => x.id)) : []) },
+      );
+      for (const e of [["SD", "Mean ± SD"], ["SEM", "Mean ± SEM"], ["CI95", "Mean with 95% CI"], ["none", "No error bars"]] as const)
+        c.push({ id: `err-${e[0]}`, label: `Error bars: ${e[1]}`, hint: "error bars", run: () => ug((g) => ({ ...g, errorBars: e[0] })) });
+      for (const k of ["scatter", "bar", "box"] as const)
+        if (currentTable?.kind === "column") c.push({ id: `kind-${k}`, label: `Graph type: ${k === "scatter" ? "dot plot" : k === "bar" ? "bar graph" : "box and whiskers"}`, hint: "change", run: () => ug((g) => ({ ...g, kind: k })) });
+      for (const p of PALETTES) c.push({ id: `pal-${p.name}`, label: `Colors: ${p.name}`, hint: "palette color scheme", run: () => ug((g) => ({ ...g, palette: p.name, series: {} })) });
+    }
+    return c;
+  }, [currentGraph, currentTable, project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      const inField = (e.target as HTMLElement).closest("input, textarea, select");
+      if (key === "k") {
+        e.preventDefault();
+        setPalette(true);
+      } else if (key === "s") {
+        e.preventDefault();
+        save();
+      } else if (key === "o") {
+        e.preventDefault();
+        open();
+      } else if (key === "z" && !inField) {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (key === "y" && !inField) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  useEffect(() => setSelectedSeries([]), [sel?.id]);
+
+  // The "family" of the current item: its data table plus every result and graph made from it.
+  const familyOf = (s: NonNullable<Sel>) =>
+    s.type === "table" ? s.id : s.type === "analysis" ? project.analyses.find((a) => a.id === s.id)?.tableId : project.graphs.find((g) => g.id === s.id)?.tableId;
+  const navItem = (s: NonNullable<Sel>, name: string, icon: string) => (
+    <li key={s.id} className={`${sel?.id === s.id ? "on" : ""} ${currentTable && familyOf(s) === currentTable.id ? "family" : ""}`} onClick={() => setSel(s)} title={currentTable && familyOf(s) === currentTable.id ? `Linked to ${currentTable.name}` : undefined}>
+      <span className="nav-icon">{icon}</span>
+      <input className="nav-name" value={name} onChange={(e) => rename(s, e.target.value)} onFocus={() => setSel(s)} aria-label="Name" />
+      <button className="icon" title="Delete" onClick={(e) => (e.stopPropagation(), remove(s))}>×</button>
+    </li>
+  );
+
+  const analysis = sel?.type === "analysis" ? project.analyses.find((a) => a.id === sel.id) : undefined;
+
+  return (
+    <div className="app">
+      <header className="toolbar">
+        <strong className="brand">{brand.name}</strong>
+        <button onClick={() => setStart("table")}>+ New table</button>
+        <button onClick={open}>Open</button>
+        <button onClick={save} disabled={!project.tables.length}>Save</button>
+        <span className="sep" />
+        <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl/⌘+Z)">Undo</button>
+        <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl/⌘+Shift+Z)">Redo</button>
+        <span className="sep" />
+        <button onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable}>Analyze</button>
+        <button onClick={() => currentTable && addGraph(currentTable)} disabled={!currentTable}>New graph</button>
+        <span className="sep" />
+        <span className="export-group">
+          Export
+          <button onClick={() => doExport("pdf")} disabled={!currentGraph}>PDF</button>
+          <button onClick={() => doExport("svg")} disabled={!currentGraph}>SVG</button>
+          <button onClick={() => doExport("png")} disabled={!currentGraph}>PNG</button>
+        </span>
+        <span className="spacer" />
+        <button className="search" onClick={() => setPalette(true)}>Search actions <kbd>⌘K</kbd></button>
+      </header>
+
+      <div className="body">
+        <nav className="navigator">
+          <h4>Data tables</h4>
+          <ul>{project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥"))}</ul>
+          <h4>Results</h4>
+          <ul>
+            {project.analyses.map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ"))}
+            {!project.analyses.length && <li className="empty">Select a table and click Analyze.</li>}
+          </ul>
+          <h4>Graphs</h4>
+          <ul>{project.graphs.map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫"))}</ul>
+        </nav>
+
+        <main className="main">
+          {sel?.type === "table" && currentTable && (
+            <>
+              <div className="main-head">
+                <h2>{currentTable.name}</h2>
+                <button className="primary" onClick={() => setAnalyzeFor(currentTable.id)}>Analyze</button>
+                <button onClick={() => addGraph(currentTable)}>New graph</button>
+              </div>
+              <TableView table={currentTable} update={updateTable(currentTable.id)} />
+            </>
+          )}
+          {analysis && outputs.get(analysis.id) && <ResultsView out={outputs.get(analysis.id)!} />}
+          {currentGraph && currentTable && (
+            <>
+              <div className="main-head">
+                <h2>{currentGraph.name}</h2>
+                <span className="zoom">
+                  <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>−</button>
+                  {Math.round(zoom * 100)}%
+                  <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>+</button>
+                </span>
+              </div>
+              <GraphView spec={currentGraph} table={currentTable} brackets={extras.brackets} fits={extras.fits} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} zoom={zoom} />
+            </>
+          )}
+          {!sel && !start && <p className="empty-main">Choose a table, result or graph on the left, or press ⌘K to search for an action.</p>}
+        </main>
+
+        {currentGraph && currentTable && (
+          <FormatPanel spec={currentGraph} table={currentTable} analyses={project.analyses} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} />
+        )}
+      </div>
+
+      {start && (
+        <StartScreen
+          onCreate={create}
+          onOpen={open}
+          onCancel={project.tables.length ? () => setStart(null) : resume ? () => (replace(resume), setSel(resume.graphs[0] ? { type: "graph", id: resume.graphs[0].id } : { type: "table", id: resume.tables[0].id }), setStart(null)) : undefined}
+          cancelLabel={project.tables.length ? "Cancel" : resume ? "Continue last project" : undefined}
+        />
+      )}
+      {analyzeFor && table(analyzeFor) && (
+        <AnalyzeDialog table={table(analyzeFor)!} onClose={() => setAnalyzeFor(null)} onRun={(type, name, opts) => runNew(analyzeFor, type, name, opts)} />
+      )}
+      {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
+      {message && <div className="toast">{message}</div>}
+    </div>
+  );
+}

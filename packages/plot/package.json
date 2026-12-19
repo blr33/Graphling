@@ -1,0 +1,12 @@
+{
+  "name": "@facet/plot",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@facet/stats": "0.1.0"
+  }
+}

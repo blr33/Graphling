@@ -1,0 +1,26 @@
+{
+  "name": "@facet/app",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host localhost",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@facet/plot": "0.1.0",
+    "@facet/stats": "0.1.0",
+    "jspdf": "^3.0.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "svg2pdf.js": "^2.5.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^7.3.8"
+  }
+}

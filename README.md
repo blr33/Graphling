@@ -1,0 +1,66 @@
+<div align="center">
+  <img src="assets/icon.svg" alt="" width="88" height="88" />
+  <h1>Facet</h1>
+  <p><strong>Free, open-source graphing and statistics for bench scientists.</strong><br/>
+  Typed data tables, live-linked analyses and publication-ready graphs, with an interface built around direct manipulation.</p>
+
+  <p>
+    <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS.dmg"><img src="assets/btn-download-mac.svg" alt="Download for Mac" height="42" /></a>
+  </p>
+  <p><sub><a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS.dmg"><strong>Facet-macOS.dmg</strong></a> (Apple Silicon and Intel) · <a href="https://github.com/blr33/Facet/releases">All releases</a></sub></p>
+</div>
+
+> **Working name.** "Facet" is a placeholder. The name lives in `brand.json`; run `node scripts/rename.mjs` after changing it.
+
+![Start screen: choose a data table type, then a graph type](assets/screenshot-start.png)
+
+![A dot plot with Dunnett's comparisons against a marked control](assets/screenshot-graph.png)
+
+## Install on a Mac
+
+1. Download **[Facet-macOS.dmg](https://github.com/blr33/Facet/releases/latest/download/Facet-macOS.dmg)**.
+2. Open it and drag **Facet** into **Applications**.
+3. The app is not yet signed by Apple. The first time you open it, macOS will block it: open **System Settings → Privacy & Security** and click **Open Anyway**. (Or run `xattr -dr com.apple.quarantine /Applications/Facet.app`.)
+
+## What it does
+
+- **Start screen.** Pick the kind of data (Column or XY), then the graph, from live thumbnails. Start with sample data or an empty table.
+- **Data tables.** Type or paste from Excel. Paste a block with a title row to name the columns. Tick **Control** above a column to mark the control group.
+- **Analyses, live-linked.** Descriptive statistics; unpaired, Welch's and paired t tests; Mann-Whitney; one-way ANOVA with Tukey's or Dunnett's comparisons; linear regression; four-parameter dose-response curves. Results update the moment the data change, and each result states its assumptions in plain English.
+- **Families.** Every result and graph stays linked to its data table; selecting any of them highlights the whole family in the sidebar.
+- **Graphs you can grab.**
+  - Drag any bar's edge and **every bar** changes width together.
+  - Drag the Y (or X) axis to rescale it; drag the corner to resize the graph.
+  - Click a group to select it, Shift-click for more, double-click or Ctrl/⌘+A for all, then recolor them in one step. Clicking a palette recolors the whole graph.
+  - Significance brackets with asterisks come straight from the linked analysis, and an optional dashed line separates the control group.
+- **Journal style by default.** Graphs are drawn at print size following Nature's final-artwork rules: Arial/Helvetica, 7 pt text (never below 5 pt), 0.5 pt lines. A "Classic" style (large, bold text) is one click away. Viridis is the default palette.
+- **Search everything.** Press Ctrl/⌘+K and type, for example, "error bars", "log" or "export".
+- **Export.** PDF and SVG (vector), PNG at 300 dpi. Projects are plain JSON (`.facet`).
+
+## Correct statistics
+
+Every statistic is checked against SciPy reference results in the test suite (`npm test`): t, F and normal distributions, descriptive statistics, all t tests, Mann-Whitney (exact and approximate), ANOVA, Tukey and Dunnett adjusted P values, linear regression and the dose-response fit. Regenerate the references with `npm run reference` (needs Python with NumPy and SciPy).
+
+## Development
+
+```bash
+npm install
+npm run dev          # the app in a browser at http://localhost:5173
+npm test             # statistics and renderer tests
+npm run build && npm run e2e -- "$(which google-chrome)" /tmp/shots   # end-to-end test with screenshots
+npm run tauri -w @facet/desktop -- dev   # the desktop app (needs Rust)
+```
+
+| Folder | What it holds |
+|---|---|
+| `packages/stats` | Statistics and curve fitting, no interface code |
+| `packages/plot` | Project data model and the SVG graph renderer; all visual constants are in `style.ts` |
+| `apps/app` | The React interface |
+| `apps/desktop` | The Tauri desktop shell |
+| `tools/reference` | Script that generates the SciPy reference results |
+
+Every push to `main` builds the Mac `.dmg` and publishes it as the latest release, which is what the download button serves.
+
+## License
+
+MIT
