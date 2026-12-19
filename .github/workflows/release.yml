@@ -49,10 +49,21 @@ jobs:
             local app="apps/desktop/src-tauri/target/$target/release/bundle/macos/${NAME}.app"
             test -d "$app"
             lipo -info "$app/Contents/MacOS/graphling-desktop"
+            # Ad-hoc signature: Apple Silicon refuses to run unsigned code and reports
+            # the app as "damaged". This is not an Apple Developer ID signature, so
+            # Gatekeeper still asks once (System Settings > Privacy & Security > Open Anyway).
+            codesign --force --deep --sign - "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv "$app" 2>&1 | grep -E "Signature=adhoc|Identifier"
             local stage; stage="$(mktemp -d)"
             cp -R "$app" "$stage/"
             ln -s /Applications "$stage/Applications"
             hdiutil create -volname "$NAME" -srcfolder "$stage" -ov -format UDZO "out/${NAME}-macOS${label}.dmg"
+            # Check the signature survives the disk image.
+            local mnt; mnt="$(mktemp -d)"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "out/${NAME}-macOS${label}.dmg"
+            codesign --verify --deep --strict --verbose=2 "$mnt/${NAME}.app"
+            hdiutil detach "$mnt"
           }
           make_dmg aarch64-apple-darwin "-AppleSilicon"
           make_dmg x86_64-apple-darwin "-Intel"

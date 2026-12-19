@@ -1,15 +1,16 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/blr33/Graphling/raw/main/assets/logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://github.com/blr33/Graphling/raw/main/assets/logo.svg" />
     <img src="assets/logo.svg" alt="Graphling" height="72" />
   </picture>
   <p><strong>Free, open-source graphing and statistics for bench scientists.</strong><br/>
   Typed data tables, live-linked analyses and publication-ready graphs, with an interface built around direct manipulation.</p>
 
   <p>
-    <a href="https://blr33.github.io/Graphling/"><img src="assets/btn-download.svg" alt="Download Graphling" height="42" /></a>
+    <a href="https://github.com/blr33/Graphling/releases/latest"><img src="assets/btn-download.svg" alt="Download Graphling" height="42" /></a>
   </p>
-  <p><sub>The download page detects your computer (including Apple Silicon or Intel Macs) and offers the right installer.<br/>
+  <p><sub>The button opens the latest release. Once GitHub Pages is on, <a href="https://blr33.github.io/Graphling/">the download page</a> detects your computer (including Apple Silicon or Intel Macs) and offers the right installer.<br/>
   Direct links: <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-macOS-AppleSilicon.dmg">Mac, Apple Silicon</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-macOS-Intel.dmg">Mac, Intel</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Windows-Setup.exe">Windows (.exe)</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Linux.AppImage">Linux (AppImage)</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Linux.deb">Linux (.deb)</a> · <a href="https://github.com/blr33/Graphling/releases">All releases</a></sub></p>
 </div>
 
@@ -21,7 +22,7 @@
 
 Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the right file for your computer: on a Mac it checks whether you have Apple Silicon or an Intel processor (in Chrome, Edge and Firefox; Safari hides this, so Safari visitors get the universal Mac build, which runs on both).
 
-- **Mac:** open the `.dmg` and drag **Graphling** into **Applications**. The app is not yet signed by Apple, so the first time, open **System Settings → Privacy & Security** and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/Graphling.app`).
+- **Mac:** open the `.dmg` and drag **Graphling** into **Applications**. The app has an ad-hoc signature but is not yet notarized by Apple, so on first launch macOS blocks it once: open **System Settings → Privacy & Security** and click **Open Anyway**. If macOS still says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Graphling.app` in Terminal.
 - **Windows:** run `Graphling-Windows-Setup.exe`. If SmartScreen warns about an unknown publisher, choose **More info → Run anyway**.
 - **Linux:** make `Graphling-Linux.AppImage` executable and run it, or install `Graphling-Linux.deb`.
 
