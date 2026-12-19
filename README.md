@@ -12,6 +12,10 @@
   </p>
   <p><sub>The button opens the latest release. Once GitHub Pages is on, <a href="https://blr33.github.io/Graphling/">the download page</a> detects your computer (including Apple Silicon or Intel Macs) and offers the right installer.<br/>
   Direct links: <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-macOS-AppleSilicon.dmg">Mac, Apple Silicon</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-macOS-Intel.dmg">Mac, Intel</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Windows-Setup.exe">Windows (.exe)</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Linux.AppImage">Linux (AppImage)</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Linux.deb">Linux (.deb)</a> · <a href="https://github.com/blr33/Graphling/releases">All releases</a></sub></p>
+  <p>
+    <a href="https://github.com/blr33/Graphling/raw/main/assets/demo.mp4"><img src="assets/demo.gif" alt="A one-minute tour of Graphling: choosing a graph, dragging bar widths, rescaling an axis, axis options, a title, recoloring, text and a figure layout" width="840" /></a><br/>
+    <sub>A one-minute tour. Click for the full-quality video.</sub>
+  </p>
 </div>
 
 ![Start screen: choose a data table type, then a graph type](assets/screenshot-start.png)
