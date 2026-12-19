@@ -58,13 +58,13 @@ class Svg {
   parts: string[] = [];
   constructor(private style: GraphStyle) {}
   line(x1: number, y1: number, x2: number, y2: number, stroke: string, width: number, extra = "") {
-    this.parts.push(`<line x1="${f2(x1)}" y1="${f2(y1)}" x2="${f2(x2)}" y2="${f2(y2)}" stroke="${stroke}" stroke-width="${f2(width)}" stroke-linecap="square"${extra}/>`);
+    this.parts.push(`<line x1="${f2(x1)}" y1="${f2(y1)}" x2="${f2(x2)}" y2="${f2(y2)}" stroke="${esc(stroke)}" stroke-width="${f2(width)}" stroke-linecap="square"${extra}/>`);
   }
   rect(x: number, y: number, w: number, h: number, fill: string, stroke: string, width: number, extra = "") {
-    this.parts.push(`<rect x="${f2(x)}" y="${f2(y)}" width="${f2(Math.max(0, w))}" height="${f2(Math.max(0, h))}" fill="${fill}" stroke="${stroke}" stroke-width="${f2(width)}"${extra}/>`);
+    this.parts.push(`<rect x="${f2(x)}" y="${f2(y)}" width="${f2(Math.max(0, w))}" height="${f2(Math.max(0, h))}" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${f2(width)}"${extra}/>`);
   }
   path(d: string, fill: string, stroke: string, width: number, extra = "") {
-    this.parts.push(`<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${f2(width)}" stroke-linejoin="round"${extra}/>`);
+    this.parts.push(`<path d="${d}" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${f2(width)}" stroke-linejoin="round"${extra}/>`);
   }
   text(x: number, y: number, s: string, size: number, anchor: "start" | "middle" | "end", extra = "") {
     this.parts.push(
@@ -77,7 +77,7 @@ class Svg {
     if (kind === "square") this.rect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8, fill, stroke, sw, extra);
     else if (kind === "triangle") this.path(`M${f2(x)},${f2(y - r * 1.1)}L${f2(x + r)},${f2(y + r * 0.75)}L${f2(x - r)},${f2(y + r * 0.75)}Z`, fill, stroke, sw, extra);
     else if (kind === "diamond") this.path(`M${f2(x)},${f2(y - r * 1.2)}L${f2(x + r * 1.2)},${f2(y)}L${f2(x)},${f2(y + r * 1.2)}L${f2(x - r * 1.2)},${f2(y)}Z`, fill, stroke, sw, extra);
-    else this.parts.push(`<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(r)}" fill="${fill}" stroke="${stroke}" stroke-width="${f2(sw)}"${extra}/>`);
+    else this.parts.push(`<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(r)}" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${f2(sw)}"${extra}/>`);
   }
   raw(s: string) {
     this.parts.push(s);

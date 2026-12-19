@@ -1,12 +1,10 @@
 // Saving and opening files. In the desktop app this uses native dialogs through
 // Tauri; in a browser it falls back to downloads and a file picker.
 
+// The desktop app shows the native dialog itself and only touches the file the user
+// picked: the page never passes a path to the native side.
 interface TauriGlobal {
   core: { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
-  dialog: {
-    save: (o: { defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) => Promise<string | null>;
-    open: (o: { multiple?: boolean; filters?: { name: string; extensions: string[] }[] }) => Promise<string | string[] | null>;
-  };
 }
 
 function tauri(): TauriGlobal | null {
@@ -19,10 +17,7 @@ export async function saveFile(name: string, data: Uint8Array | string, ext: str
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   const t = tauri();
   if (t) {
-    const path = await t.dialog.save({ defaultPath: name, filters: [{ name: kind, extensions: [ext] }] });
-    if (!path) return false;
-    await t.core.invoke("write_file", { path, data: Array.from(bytes) });
-    return true;
+    return t.core.invoke<boolean>("save_file", { name, ext, kind, data: Array.from(bytes) });
   }
   const blob = new Blob([bytes as BlobPart]);
   const url = URL.createObjectURL(blob);
@@ -37,10 +32,8 @@ export async function saveFile(name: string, data: Uint8Array | string, ext: str
 export async function openTextFile(exts: string[], kind: string): Promise<{ name: string; text: string } | null> {
   const t = tauri();
   if (t) {
-    const path = await t.dialog.open({ multiple: false, filters: [{ name: kind, extensions: exts }] });
-    if (!path || Array.isArray(path)) return null;
-    const text = await t.core.invoke<string>("read_text_file", { path });
-    return { name: path.split(/[\\/]/).pop() ?? path, text };
+    const r = await t.core.invoke<[string, string] | null>("open_text_file", { exts, kind });
+    return r ? { name: r[0], text: r[1] } : null;
   }
   return new Promise((resolve) => {
     const input = document.createElement("input");

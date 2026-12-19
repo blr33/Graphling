@@ -38,3 +38,33 @@ describe("graph renderer", () => {
     b.forEach((w, i) => expect(w).toBeCloseTo(a[i] * 2));
   });
 });
+
+describe("untrusted project files", () => {
+  it("cannot inject markup through colours or names", async () => {
+    const { parseProject, renderGraph, newColumnTable, newGraph, renderPage } = await import("../src/index");
+    const t = newColumnTable("T", "starter");
+    const g = newGraph(t.id, "bar", "G");
+    const evil = `"/><img src=x onerror=alert(1)><x a="`;
+    t.columns[0].name = evil;
+    g.series[t.columns[0].id] = { color: evil };
+    g.title = evil;
+    g.yAxis.refLines = [{ id: evil, value: 1, dash: "solid", color: evil, width: 1, label: evil }];
+    g.annotations = [{ id: evil, kind: "text", x: 1, y: 1, text: evil, color: evil }];
+    const file = JSON.stringify({ format: "graphling-project", version: 1, name: "x", tables: [t], analyses: [], graphs: [g], layouts: [{ id: "l", name: "L", width: 100, height: 100, items: [{ id: evil, kind: "graph", graphId: g.id, x: 0, y: 0, scale: 1 }] }], __proto__: { polluted: true } });
+    const p = parseProject(file);
+    expect(p.graphs[0].series[t.columns[0].id].color).toBeUndefined();
+    expect(p.graphs[0].yAxis.refLines![0].color).toBeUndefined();
+    // Even without the file check, the renderer escapes everything it draws.
+    const svg = renderGraph(g, t).svg;
+    expect(svg).not.toMatch(/<img/);
+    const page = renderPage(p.layouts![0], new Map([[g.id, { svg, width: 100, height: 100 }]])).svg;
+    expect(page).not.toMatch(/<img/);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it("rejects files that are not projects", async () => {
+    const { parseProject } = await import("../src/index");
+    expect(() => parseProject("not json")).toThrow(/not a readable project/);
+    expect(() => parseProject('{"format":"other"}')).toThrow(/not a Graphling project/);
+  });
+});

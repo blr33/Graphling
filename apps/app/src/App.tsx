@@ -31,7 +31,7 @@ import { ResultsView } from "./components/ResultsView";
 import { StartScreen, type StartChoice } from "./components/StartScreen";
 import { TableView } from "./components/TableView";
 import { copyGraph, exportPdf, exportPng, exportSvg } from "./export";
-import { renderPage } from "@graphling/plot";
+import { parseProject, renderPage } from "@graphling/plot";
 import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
 
@@ -44,8 +44,8 @@ function loadAutosave(): Project | null {
   try {
     const raw = localStorage.getItem(AUTOSAVE);
     if (!raw) return null;
-    const p = JSON.parse(raw) as Project;
-    return p.format === "graphling-project" && p.tables.length ? p : null;
+    const p = parseProject(raw);
+    return p.tables.length ? p : null;
   } catch {
     return null;
   }
@@ -185,8 +185,7 @@ export function App() {
     const f = await openTextFile([brand.fileExtension, "json"], `${brand.name} project`);
     if (!f) return;
     try {
-      const p = JSON.parse(f.text) as Project;
-      if ((p.format as string) !== "graphling-project" && (p.format as string) !== "facet-project") throw new Error("This is not a project file.");
+      const p = parseProject(f.text);
       replace({ ...p, name: f.name.replace(/\.[^.]+$/, "") });
       setSel(p.graphs[0] ? { type: "graph", id: p.graphs[0].id } : p.tables[0] ? { type: "table", id: p.tables[0].id } : null);
       setStart(null);

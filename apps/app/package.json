@@ -12,10 +12,10 @@
   "dependencies": {
     "@graphling/plot": "0.1.0",
     "@graphling/stats": "0.1.0",
-    "jspdf": "^3.0.1",
+    "jspdf": "^4.2.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "svg2pdf.js": "^2.5.0"
+    "svg2pdf.js": "^2.9.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.2",

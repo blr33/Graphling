@@ -56,7 +56,7 @@ export function renderPage(page: LayoutPage, sources: Map<string, PlacedSource>,
     if (item.kind === "graph") {
       const src = sources.get(item.graphId);
       if (!src) return;
-      parts.push(`<g transform="translate(${r(item.x - ox)} ${r(item.y - oy)}) scale(${r(item.scale)})" data-role="layout-graph" data-item="${item.id}">${uniqueIds(inner(src.svg), `g${n}`)}</g>`);
+      parts.push(`<g transform="translate(${r(item.x - ox)} ${r(item.y - oy)}) scale(${r(item.scale)})" data-role="layout-graph" data-item="${String(item.id).replace(/[^\w-]/g, "")}">${uniqueIds(inner(src.svg), `g${n}`)}</g>`);
     } else {
       parts.push(only ? `<g transform="translate(${r(-ox)} ${r(-oy)})">${annotationSvg(item, font)}</g>` : annotationSvg(item, font));
     }

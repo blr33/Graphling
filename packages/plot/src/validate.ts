@@ -1,0 +1,67 @@
+// Checks a project file before it is opened. Project files can come from anyone,
+// so anything that is drawn or shown is checked for the right type, and colours
+// must be plain hex codes. Unknown or malformed parts are dropped, not trusted.
+import type { Project } from "./model";
+
+const HEX = /^#[0-9a-fA-F]{3,8}$/;
+const MAX_ITEMS = 10000;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, MAX_ITEMS) : []);
+
+/** Walks every value: drops non-hex strings in colour fields, non-finite numbers and prototype keys. */
+function clean(v: unknown, key = ""): unknown {
+  if (Array.isArray(v)) return v.slice(0, 1_000_000).map((x) => clean(x, key));
+  if (isObj(v)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      const c = clean(x, k);
+      if (c !== undefined) out[k] = c;
+    }
+    return out;
+  }
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string") {
+    if (/color$/i.test(key)) return HEX.test(v) ? v : undefined;
+    return v.length > 100_000 ? v.slice(0, 100_000) : v;
+  }
+  if (typeof v === "boolean" || v === null) return v;
+  return undefined;
+}
+
+/** Parses and checks a saved project. Throws a plain-English error if it is not one. */
+export function parseProject(text: string): Project {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("The file is not a readable project (it is not valid JSON).");
+  }
+  if (!isObj(raw) || (raw.format !== "graphling-project" && raw.format !== "facet-project")) throw new Error("This is not a Graphling project file.");
+  const p = clean(raw) as Record<string, unknown>;
+  const tables = arr(p.tables).filter((t): t is Record<string, unknown> => isObj(t) && typeof t.id === "string" && (t.kind === "column" || t.kind === "xy"));
+  for (const t of tables) {
+    if (t.kind === "column") t.columns = arr(t.columns).filter((c) => isObj(c) && typeof c.id === "string" && Array.isArray(c.values));
+    else {
+      if (!Array.isArray(t.x)) t.x = [];
+      t.datasets = arr(t.datasets).filter((d) => isObj(d) && typeof d.id === "string" && Array.isArray(d.values) && d.values.every(Array.isArray));
+      if (typeof t.replicates !== "number" || t.replicates < 1) t.replicates = 1;
+    }
+    if (typeof t.name !== "string") t.name = "Data";
+  }
+  const ids = new Set(tables.map((t) => t.id));
+  const analyses = arr(p.analyses).filter((a) => isObj(a) && typeof a.id === "string" && ids.has(a.tableId as string) && isObj(a.options));
+  const graphs = arr(p.graphs).filter((g) => isObj(g) && typeof g.id === "string" && ids.has(g.tableId as string) && isObj(g.xAxis) && isObj(g.yAxis));
+  for (const g of graphs as Record<string, unknown>[]) if (!isObj(g.series)) g.series = {};
+  const layouts = arr(p.layouts).filter((l) => isObj(l) && typeof l.id === "string" && Array.isArray(l.items));
+  return {
+    format: "graphling-project",
+    version: 1,
+    name: typeof p.name === "string" ? p.name : "Untitled",
+    tables,
+    analyses,
+    graphs,
+    layouts,
+  } as unknown as Project;
+}

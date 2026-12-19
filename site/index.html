@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+<meta name="referrer" content="no-referrer" />
 <title>Download Graphling</title>
 <link rel="icon" href="icon.svg" />
 <style>
@@ -42,49 +44,6 @@
   </p>
 </main>
 <script src="detect.js"></script>
-<script>
-  const base = "https://github.com/blr33/Graphling/releases/latest/download/";
-  const files = [
-    { id: "mac-arm", label: "Mac with Apple Silicon (M1 or later)", file: "Graphling-macOS-AppleSilicon.dmg" },
-    { id: "mac-x86", label: "Mac with an Intel processor", file: "Graphling-macOS-Intel.dmg" },
-    { id: "mac", label: "Any Mac (universal, larger download)", file: "Graphling-macOS.dmg" },
-    { id: "windows", label: "Windows 10 or 11", file: "Graphling-Windows-Setup.exe" },
-    { id: "linux", label: "Linux (AppImage)", file: "Graphling-Linux.AppImage" },
-    { id: "linux-deb", label: "Linux (Debian, Ubuntu .deb)", file: "Graphling-Linux.deb" },
-  ];
-  const table = document.getElementById("files");
-  for (const f of files) {
-    const tr = document.createElement("tr");
-    tr.id = "row-" + f.id;
-    tr.innerHTML = `<td>${f.label}</td><td><a href="${base}${f.file}">${f.file}</a></td>`;
-    table.appendChild(tr);
-  }
-  window.detectComputer().then(({ os, arch }) => {
-    let pick = null;
-    let said = "";
-    if (os === "mac") {
-      pick = arch === "arm" ? "mac-arm" : arch === "x86" ? "mac-x86" : "mac";
-      said = arch === "arm" ? "Mac with Apple Silicon" : arch === "x86" ? "Mac with an Intel processor" : "Mac (this browser does not say which processor, so this is the universal version that runs on both)";
-    } else if (os === "windows") {
-      pick = "windows";
-      said = "Windows";
-    } else if (os === "linux") {
-      pick = "linux";
-      said = "Linux";
-    } else if (os === "mobile") {
-      said = "a phone or tablet. Graphling is a desktop app: open this page on a Mac, Windows or Linux computer.";
-    }
-    const primary = document.getElementById("primary");
-    if (pick) {
-      const f = files.find((x) => x.id === pick);
-      primary.href = base + f.file;
-      primary.firstChild.textContent = "Download for " + (os === "mac" ? "Mac" : os === "windows" ? "Windows" : "Linux");
-      document.getElementById("primary-sub").textContent = f.file;
-      document.getElementById("row-" + pick).className = "match";
-    }
-    document.getElementById("detected").textContent = said ? "Detected: " + said + "." : "Pick your computer from the list below.";
-    primary.dataset.pick = pick || "";
-  });
-</script>
+<script src="page.js"></script>
 </body>
 </html>
