@@ -60,7 +60,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![write_file, read_text_file, copy_graph])
         .run(tauri::generate_context!())
-        .expect("error while running the Facet desktop app");
+        .expect("error while running the Graphling desktop app");
 }
 
 #[cfg(test)]
@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn writes_and_reads_back() {
-        let dir = std::env::temp_dir().join("facet-desktop-test.txt");
+        let dir = std::env::temp_dir().join("graphling-desktop-test.txt");
         let path = dir.to_string_lossy().to_string();
         write_file(path.clone(), b"hello".to_vec()).unwrap();
         assert_eq!(read_text_file(path.clone()).unwrap(), "hello");

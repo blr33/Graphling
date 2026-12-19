@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Facet",
+  "productName": "Graphling",
   "version": "0.1.0",
-  "identifier": "org.facet.app",
+  "identifier": "org.graphling.app",
   "build": {
-    "beforeDevCommand": "npm run dev -w @facet/app",
+    "beforeDevCommand": "npm run dev -w @graphling/app",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "npm run build -w @facet/app",
+    "beforeBuildCommand": "npm run build -w @graphling/app",
     "frontendDist": "../../app/dist"
   },
   "app": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Facet",
+        "title": "Graphling",
         "width": 1440,
         "height": 900,
         "minWidth": 1000,
@@ -33,20 +33,34 @@
     "targets": "all",
     "category": "Education",
     "shortDescription": "Open-source graphing and statistics for bench scientists",
-    "longDescription": "Facet is a free, open-source program for making publication-ready graphs and running common statistics (t tests, ANOVA, regression, dose-response curves).",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "longDescription": "Graphling is a free, open-source program for making publication-ready graphs and running common statistics (t tests, ANOVA, regression, dose-response curves).",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "fileAssociations": [
       {
-        "ext": ["facet"],
-        "name": "Facet Project",
-        "description": "Facet graphing project",
+        "ext": [
+          "graphling"
+        ],
+        "name": "Graphling Project",
+        "description": "Graphling graphing project",
         "role": "Editor",
         "rank": "Owner"
       }
     ],
     "macOS": {
       "minimumSystemVersion": "11.0",
-      "dmg": { "windowSize": { "width": 660, "height": 400 } }
+      "dmg": {
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        }
+      }
     }
   }
 }

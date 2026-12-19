@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { renderGraph, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@facet/plot";
+import { renderGraph, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 

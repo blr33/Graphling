@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 
 const chromePath = process.argv[2] ?? "/usr/bin/google-chrome";
-const out = process.argv[3] ?? "/tmp/facet-shots";
+const out = process.argv[3] ?? "/tmp/graphling-shots";
 const server = spawn("npx", ["vite", "preview", "--port", "4173", "--strictPort"], { cwd: "apps/app", stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 2500));
 const browser = await chromium.launch({ executablePath: chromePath, args: ["--no-sandbox"] });

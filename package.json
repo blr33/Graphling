@@ -1,5 +1,5 @@
 {
-  "name": "facet",
+  "name": "graphling",
   "version": "0.1.0",
   "private": true,
   "description": "Open-source graphing and statistics for bench scientists",
@@ -10,8 +10,8 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w @facet/app",
-    "build": "npm run build -w @facet/app",
+    "dev": "npm run dev -w @graphling/app",
+    "build": "npm run build -w @graphling/app",
     "typecheck": "tsc -p packages/stats && tsc -p packages/plot && tsc -p apps/app",
     "test": "vitest run",
     "reference": "python3 tools/reference/generate.py",

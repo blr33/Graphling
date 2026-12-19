@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Download Facet</title>
+<title>Download Graphling</title>
 <link rel="icon" href="icon.svg" />
 <style>
-  :root { --accent: #31688e; --muted: #667085; --line: #e2e5ea; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #1d2330; }
+  :root { --accent: #16213e; --muted: #667085; --line: #e2e5ea; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #1d2330; }
   body { margin: 0; background: #f6f7f9; }
   main { max-width: 720px; margin: 0 auto; padding: 56px 24px; text-align: center; }
   h1 { font-size: 34px; margin: 12px 0 4px; }
   .tag { color: var(--muted); margin: 0 0 32px; font-size: 17px; }
-  .big { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; background: linear-gradient(100deg, #3e4989, #26828e 60%, #35b779); color: #fff; text-decoration: none; padding: 16px 34px; border-radius: 40px; font-size: 19px; font-weight: 700; box-shadow: 0 6px 18px rgba(49, 104, 142, 0.3); }
+  .big { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; background: linear-gradient(100deg, #16213e, #1d3a5f 55%, #22c3a6); color: #fff; text-decoration: none; padding: 16px 34px; border-radius: 40px; font-size: 19px; font-weight: 700; box-shadow: 0 6px 18px rgba(22, 33, 62, 0.3); }
   .big small { font-weight: 400; font-size: 13px; opacity: 0.9; }
   .detected { color: var(--muted); margin: 14px 0 0; font-size: 14px; }
   .all { margin: 40px auto 0; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 6px 20px; }
@@ -26,31 +26,31 @@
 </head>
 <body>
 <main>
-  <img src="icon.svg" width="84" height="84" alt="" />
-  <h1>Facet</h1>
+  <img src="icon.svg" width="96" height="96" alt="" />
+  <h1>Graphling</h1>
   <p class="tag">Free, open-source graphing and statistics for bench scientists.</p>
-  <a class="big" id="primary" href="https://github.com/blr33/Facet/releases/latest">Download<small id="primary-sub">Choose your computer below</small></a>
+  <a class="big" id="primary" href="https://github.com/blr33/Graphling/releases/latest">Download<small id="primary-sub">Choose your computer below</small></a>
   <p class="detected" id="detected">&nbsp;</p>
   <div class="all">
     <h2>All downloads</h2>
     <table id="files"></table>
   </div>
   <p class="note">
-    The apps are not yet code-signed. <strong>Mac:</strong> open the .dmg, drag Facet to Applications, and on first launch open System Settings → Privacy &amp; Security → Open Anyway.
+    The apps are not yet code-signed. <strong>Mac:</strong> open the .dmg, drag Graphling to Applications, and on first launch open System Settings → Privacy &amp; Security → Open Anyway.
     <strong>Windows:</strong> if SmartScreen appears, choose More info → Run anyway.<br />
-    <a href="https://github.com/blr33/Facet">Source code</a> · <a href="https://github.com/blr33/Facet/releases">All releases</a> · MIT license
+    <a href="https://github.com/blr33/Graphling">Source code</a> · <a href="https://github.com/blr33/Graphling/releases">All releases</a> · MIT license
   </p>
 </main>
 <script src="detect.js"></script>
 <script>
-  const base = "https://github.com/blr33/Facet/releases/latest/download/";
+  const base = "https://github.com/blr33/Graphling/releases/latest/download/";
   const files = [
-    { id: "mac-arm", label: "Mac with Apple Silicon (M1 or later)", file: "Facet-macOS-AppleSilicon.dmg" },
-    { id: "mac-x86", label: "Mac with an Intel processor", file: "Facet-macOS-Intel.dmg" },
-    { id: "mac", label: "Any Mac (universal, larger download)", file: "Facet-macOS.dmg" },
-    { id: "windows", label: "Windows 10 or 11", file: "Facet-Windows-Setup.exe" },
-    { id: "linux", label: "Linux (AppImage)", file: "Facet-Linux.AppImage" },
-    { id: "linux-deb", label: "Linux (Debian, Ubuntu .deb)", file: "Facet-Linux.deb" },
+    { id: "mac-arm", label: "Mac with Apple Silicon (M1 or later)", file: "Graphling-macOS-AppleSilicon.dmg" },
+    { id: "mac-x86", label: "Mac with an Intel processor", file: "Graphling-macOS-Intel.dmg" },
+    { id: "mac", label: "Any Mac (universal, larger download)", file: "Graphling-macOS.dmg" },
+    { id: "windows", label: "Windows 10 or 11", file: "Graphling-Windows-Setup.exe" },
+    { id: "linux", label: "Linux (AppImage)", file: "Graphling-Linux.AppImage" },
+    { id: "linux-deb", label: "Linux (Debian, Ubuntu .deb)", file: "Graphling-Linux.deb" },
   ];
   const table = document.getElementById("files");
   for (const f of files) {
@@ -72,7 +72,7 @@
       pick = "linux";
       said = "Linux";
     } else if (os === "mobile") {
-      said = "a phone or tablet. Facet is a desktop app: open this page on a Mac, Windows or Linux computer.";
+      said = "a phone or tablet. Graphling is a desktop app: open this page on a Mac, Windows or Linux computer.";
     }
     const primary = document.getElementById("primary");
     if (pick) {

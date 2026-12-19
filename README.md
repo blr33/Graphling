@@ -1,17 +1,14 @@
 <div align="center">
-  <img src="assets/icon.svg" alt="" width="88" height="88" />
-  <h1>Facet</h1>
+  <img src="assets/logo.svg" alt="Graphling" height="72" />
   <p><strong>Free, open-source graphing and statistics for bench scientists.</strong><br/>
   Typed data tables, live-linked analyses and publication-ready graphs, with an interface built around direct manipulation.</p>
 
   <p>
-    <a href="https://blr33.github.io/Facet/"><img src="assets/btn-download.svg" alt="Download Facet" height="42" /></a>
+    <a href="https://blr33.github.io/Graphling/"><img src="assets/btn-download.svg" alt="Download Graphling" height="42" /></a>
   </p>
   <p><sub>The download page detects your computer (including Apple Silicon or Intel Macs) and offers the right installer.<br/>
-  Direct links: <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS-AppleSilicon.dmg">Mac, Apple Silicon</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-macOS-Intel.dmg">Mac, Intel</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-Windows-Setup.exe">Windows (.exe)</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-Linux.AppImage">Linux (AppImage)</a> · <a href="https://github.com/blr33/Facet/releases/latest/download/Facet-Linux.deb">Linux (.deb)</a> · <a href="https://github.com/blr33/Facet/releases">All releases</a></sub></p>
+  Direct links: <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-macOS-AppleSilicon.dmg">Mac, Apple Silicon</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-macOS-Intel.dmg">Mac, Intel</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Windows-Setup.exe">Windows (.exe)</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Linux.AppImage">Linux (AppImage)</a> · <a href="https://github.com/blr33/Graphling/releases/latest/download/Graphling-Linux.deb">Linux (.deb)</a> · <a href="https://github.com/blr33/Graphling/releases">All releases</a></sub></p>
 </div>
-
-> **Working name.** "Facet" is a placeholder. The name lives in `brand.json`; run `node scripts/rename.mjs` after changing it.
 
 ![Start screen: choose a data table type, then a graph type](assets/screenshot-start.png)
 
@@ -19,11 +16,11 @@
 
 ## Install
 
-Open the **[download page](https://blr33.github.io/Facet/)**. It picks the right file for your computer: on a Mac it checks whether you have Apple Silicon or an Intel processor (in Chrome, Edge and Firefox; Safari hides this, so Safari visitors get the universal Mac build, which runs on both).
+Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the right file for your computer: on a Mac it checks whether you have Apple Silicon or an Intel processor (in Chrome, Edge and Firefox; Safari hides this, so Safari visitors get the universal Mac build, which runs on both).
 
-- **Mac:** open the `.dmg` and drag **Facet** into **Applications**. The app is not yet signed by Apple, so the first time, open **System Settings → Privacy & Security** and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/Facet.app`).
-- **Windows:** run `Facet-Windows-Setup.exe`. If SmartScreen warns about an unknown publisher, choose **More info → Run anyway**.
-- **Linux:** make `Facet-Linux.AppImage` executable and run it, or install `Facet-Linux.deb`.
+- **Mac:** open the `.dmg` and drag **Graphling** into **Applications**. The app is not yet signed by Apple, so the first time, open **System Settings → Privacy & Security** and click **Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/Graphling.app`).
+- **Windows:** run `Graphling-Windows-Setup.exe`. If SmartScreen warns about an unknown publisher, choose **More info → Run anyway**.
+- **Linux:** make `Graphling-Linux.AppImage` executable and run it, or install `Graphling-Linux.deb`.
 
 ## What it does
 
@@ -39,7 +36,7 @@ Open the **[download page](https://blr33.github.io/Facet/)**. It picks the right
 - **Journal style by default.** Graphs are drawn at print size following Nature's final-artwork rules: Arial/Helvetica, 7 pt text (never below 5 pt), 0.5 pt lines. A "Classic" style (large, bold text) is one click away. Viridis is the default palette.
 - **Search everything.** Press Ctrl/⌘+K and type, for example, "error bars", "log" or "export".
 - **Copy into Illustrator.** Press Ctrl/⌘+C (or **Copy graph**) and paste into Illustrator, PowerPoint or Keynote. The desktop app puts the graph on the clipboard as vector PDF and SVG (plus a PNG fallback), so it arrives as editable shapes and text.
-- **Export.** PDF and SVG (vector), PNG at 300 dpi. Projects are plain JSON (`.facet`).
+- **Export.** PDF and SVG (vector), PNG at 300 dpi. Projects are plain JSON (`.graphling`).
 
 ## Correct statistics
 
@@ -52,7 +49,7 @@ npm install
 npm run dev          # the app in a browser at http://localhost:5173
 npm test             # statistics and renderer tests
 npm run build && npm run e2e -- "$(which google-chrome)" /tmp/shots   # end-to-end test with screenshots
-npm run tauri -w @facet/desktop -- dev   # the desktop app (needs Rust)
+npm run tauri -w @graphling/desktop -- dev   # the desktop app (needs Rust)
 ```
 
 | Folder | What it holds |

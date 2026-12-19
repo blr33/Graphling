@@ -92,7 +92,7 @@ export interface GraphSpec {
 }
 
 export interface Project {
-  format: "facet-project";
+  format: "graphling-project";
   version: 1;
   name: string;
   tables: DataTable[];

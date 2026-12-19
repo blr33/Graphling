@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type { Project } from "@facet/plot";
+import type { Project } from "@graphling/plot";
 
 interface History {
   past: Project[];

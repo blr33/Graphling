@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { newColumnTable, newGraph, newXYTable, renderGraph, type GraphKind } from "@facet/plot";
+import { newColumnTable, newGraph, newXYTable, renderGraph, type GraphKind } from "@graphling/plot";
 import brand from "../../../../brand.json";
 
 export type TableKind = "column" | "xy";

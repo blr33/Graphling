@@ -1,4 +1,4 @@
-import type { Analysis, AnalysisType, Bracket, DataTable, FitCurve, XYTable } from "@facet/plot";
+import type { Analysis, AnalysisType, Bracket, DataTable, FitCurve, XYTable } from "@graphling/plot";
 import {
   describe,
   formatP,
@@ -11,7 +11,7 @@ import {
   pairs,
   stars,
   unpairedTTest,
-} from "@facet/stats";
+} from "@graphling/stats";
 
 export interface ResultRow {
   label: string;

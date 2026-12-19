@@ -1,5 +1,5 @@
 {
-  "name": "@facet/app",
+  "name": "@graphling/app",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
@@ -10,8 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@facet/plot": "0.1.0",
-    "@facet/stats": "0.1.0",
+    "@graphling/plot": "0.1.0",
+    "@graphling/stats": "0.1.0",
     "jspdf": "^3.0.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

@@ -741,18 +741,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "facet-desktop"
-version = "0.1.0"
-dependencies = [
- "clipboard-rs",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
-]
-
-[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1132,6 +1120,18 @@ dependencies = [
  "glib-sys",
  "libc",
  "system-deps 9.0.1",
+]
+
+[[package]]
+name = "graphling-desktop"
+version = "0.1.0"
+dependencies = [
+ "clipboard-rs",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
 ]
 
 [[package]]

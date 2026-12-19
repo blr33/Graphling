@@ -8,7 +8,7 @@ export function uid(prefix: string): string {
 }
 
 export function emptyProject(name = "Untitled"): Project {
-  return { format: "facet-project", version: 1, name, tables: [], analyses: [], graphs: [] };
+  return { format: "graphling-project", version: 1, name, tables: [], analyses: [], graphs: [] };
 }
 
 const blank = (n: number) => Array.from({ length: n }, () => null);

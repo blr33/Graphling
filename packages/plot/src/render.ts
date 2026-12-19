@@ -1,4 +1,4 @@
-import { describe } from "@facet/stats";
+import { describe } from "@graphling/stats";
 import type { Cell, ColumnTable, DataTable, GraphSpec, XYTable } from "./model";
 import { linearScale, logScale, type Scale } from "./scale";
 import { palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";

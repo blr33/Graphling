@@ -1,18 +1,18 @@
 [package]
-name = "facet-desktop"
+name = "graphling-desktop"
 version = "0.1.0"
-description = "Facet desktop app (Tauri v2)"
-authors = ["Facet contributors"]
+description = "Graphling desktop app (Tauri v2)"
+authors = ["Graphling contributors"]
 license = "MIT"
 edition = "2021"
 rust-version = "1.77"
 
 [lib]
-name = "facet_desktop_lib"
+name = "graphling_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "facet-desktop"
+name = "graphling-desktop"
 path = "src/main.rs"
 
 [build-dependencies]

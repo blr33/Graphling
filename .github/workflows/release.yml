@@ -2,8 +2,8 @@ name: Desktop installers
 
 # Builds installers for every platform on each push to main and publishes them as the
 # latest GitHub Release under fixed names, so download links never change:
-#   Facet-macOS-AppleSilicon.dmg, Facet-macOS-Intel.dmg, Facet-macOS.dmg (universal),
-#   Facet-Windows-Setup.exe, Facet-Linux.AppImage, Facet-Linux.deb
+#   Graphling-macOS-AppleSilicon.dmg, Graphling-macOS-Intel.dmg, Graphling-macOS.dmg (universal),
+#   Graphling-Windows-Setup.exe, Graphling-Linux.AppImage, Graphling-Linux.deb
 # The download page (site/) picks the right one for the visitor's computer.
 on:
   workflow_dispatch:
@@ -45,10 +45,10 @@ jobs:
           mkdir -p out
           make_dmg() {
             local target="$1" label="$2"
-            npm run build -w @facet/desktop -- --bundles app --target "$target"
+            npm run build -w @graphling/desktop -- --bundles app --target "$target"
             local app="apps/desktop/src-tauri/target/$target/release/bundle/macos/${NAME}.app"
             test -d "$app"
-            lipo -info "$app/Contents/MacOS/facet-desktop"
+            lipo -info "$app/Contents/MacOS/graphling-desktop"
             local stage; stage="$(mktemp -d)"
             cp -R "$app" "$stage/"
             ln -s /Applications "$stage/Applications"
@@ -84,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           NAME=$(node -p "require('./brand.json').name")
-          npm run build -w @facet/desktop -- --bundles nsis
+          npm run build -w @graphling/desktop -- --bundles nsis
           mkdir -p out
           cp apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe "out/${NAME}-Windows-Setup.exe"
           ls -la out
@@ -118,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           NAME=$(node -p "require('./brand.json').name")
-          npm run build -w @facet/desktop -- --bundles appimage,deb
+          npm run build -w @graphling/desktop -- --bundles appimage,deb
           mkdir -p out
           cp apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage "out/${NAME}-Linux.AppImage"
           cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb "out/${NAME}-Linux.deb"

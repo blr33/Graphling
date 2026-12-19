@@ -1,5 +1,5 @@
 {
-  "name": "@facet/plot",
+  "name": "@graphling/plot",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
@@ -7,6 +7,6 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
-    "@facet/stats": "0.1.0"
+    "@graphling/stats": "0.1.0"
   }
 }

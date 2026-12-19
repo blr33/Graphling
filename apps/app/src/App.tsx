@@ -12,7 +12,7 @@ import {
   type DataTable,
   type GraphSpec,
   type Project,
-} from "@facet/plot";
+} from "@graphling/plot";
 import brand from "../../../brand.json";
 import { runAnalysis, type AnalysisOutput } from "./analysis";
 import { AnalyzeDialog } from "./components/AnalyzeDialog";
@@ -27,14 +27,14 @@ import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
 
 type Sel = { type: "table" | "analysis" | "graph"; id: string } | null;
-const AUTOSAVE = "facet-autosave";
+const AUTOSAVE = "graphling-autosave";
 
 function loadAutosave(): Project | null {
   try {
     const raw = localStorage.getItem(AUTOSAVE);
     if (!raw) return null;
     const p = JSON.parse(raw) as Project;
-    return p.format === "facet-project" && p.tables.length ? p : null;
+    return p.format === "graphling-project" && p.tables.length ? p : null;
   } catch {
     return null;
   }
@@ -160,7 +160,7 @@ export function App() {
     if (!f) return;
     try {
       const p = JSON.parse(f.text) as Project;
-      if (p.format !== "facet-project") throw new Error("This is not a project file.");
+      if ((p.format as string) !== "graphling-project" && (p.format as string) !== "facet-project") throw new Error("This is not a project file.");
       replace({ ...p, name: f.name.replace(/\.[^.]+$/, "") });
       setSel(p.graphs[0] ? { type: "graph", id: p.graphs[0].id } : p.tables[0] ? { type: "table", id: p.tables[0].id } : null);
       setStart(null);

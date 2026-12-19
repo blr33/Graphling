@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Analysis, AnalysisType, DataTable } from "@facet/plot";
+import type { Analysis, AnalysisType, DataTable } from "@graphling/plot";
 import { COLUMN_ANALYSES, XY_ANALYSES } from "../analysis";
 
 export function AnalyzeDialog(props: { table: DataTable; onRun: (type: AnalysisType, name: string, options: Analysis["options"]) => void; onClose: () => void }) {

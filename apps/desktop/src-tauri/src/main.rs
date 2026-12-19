@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    facet_desktop_lib::run()
+    graphling_desktop_lib::run()
 }

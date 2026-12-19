@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PALETTES, STYLES, paletteSwatches, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@facet/plot";
+import { PALETTES, STYLES, paletteSwatches, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 

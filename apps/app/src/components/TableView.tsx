@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { uid, type Cell, type ColumnTable, type DataTable, type XYTable } from "@facet/plot";
+import { uid, type Cell, type ColumnTable, type DataTable, type XYTable } from "@graphling/plot";
 
 type Update = (fn: (t: DataTable) => DataTable, coalesce?: string) => void;
 

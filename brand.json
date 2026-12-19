@@ -1,6 +1,6 @@
 {
-  "name": "Facet",
-  "identifier": "org.facet.app",
-  "fileExtension": "facet",
+  "name": "Graphling",
+  "identifier": "org.graphling.app",
+  "fileExtension": "graphling",
   "tagline": "Open-source graphing and statistics for bench scientists"
 }
