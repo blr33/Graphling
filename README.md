@@ -38,6 +38,7 @@ Open the **[download page](https://blr33.github.io/Facet/)**. It picks the right
   - Significance brackets with asterisks come straight from the linked analysis, and an optional dashed line separates the control group.
 - **Journal style by default.** Graphs are drawn at print size following Nature's final-artwork rules: Arial/Helvetica, 7 pt text (never below 5 pt), 0.5 pt lines. A "Classic" style (large, bold text) is one click away. Viridis is the default palette.
 - **Search everything.** Press Ctrl/⌘+K and type, for example, "error bars", "log" or "export".
+- **Copy into Illustrator.** Press Ctrl/⌘+C (or **Copy graph**) and paste into Illustrator, PowerPoint or Keynote. The desktop app puts the graph on the clipboard as vector PDF and SVG (plus a PNG fallback), so it arrives as editable shapes and text.
 - **Export.** PDF and SVG (vector), PNG at 300 dpi. Projects are plain JSON (`.facet`).
 
 ## Correct statistics

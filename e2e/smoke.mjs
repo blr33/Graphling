@@ -64,6 +64,21 @@ try {
   const ymax = await page.locator(".format .pair .field input").nth(1).inputValue();
   check(Number(ymax) > 100, `dragging the Y axis down raised its maximum to ${ymax}`);
 
+  // Export a vector PDF and check it holds drawing commands and text, not a picture.
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click(".export-group button:has-text('PDF')")]);
+  const { readFileSync } = await import("node:fs");
+  const pdfPath = `${out}/graph.pdf`;
+  await download.saveAs(pdfPath);
+  const pdf = readFileSync(pdfPath).toString("latin1");
+  check(pdf.startsWith("%PDF") && !/\/Subtype\s*\/Image/.test(pdf) && /\/Font/.test(pdf), "PDF export is vector (fonts and paths, no embedded picture)");
+
+  // Copy the graph: in a browser the clipboard gets SVG text and a PNG.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://localhost:4173" });
+  await page.click("button:has-text('Copy graph')");
+  await page.waitForSelector(".toast:has-text('Copied')");
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  check(clip.startsWith("<svg") && clip.includes("Drug A"), "Copy graph puts the SVG on the clipboard");
+
   // Results and the data table.
   await page.click(".navigator li:has(input[value^='One-way'])");
   await page.waitForSelector(".results");

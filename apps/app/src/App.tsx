@@ -22,7 +22,7 @@ import { GraphView } from "./components/GraphView";
 import { ResultsView } from "./components/ResultsView";
 import { StartScreen, type StartChoice } from "./components/StartScreen";
 import { TableView } from "./components/TableView";
-import { exportPdf, exportPng, exportSvg } from "./export";
+import { copyGraph, exportPdf, exportPng, exportSvg } from "./export";
 import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
 
@@ -189,6 +189,16 @@ export function App() {
     }
   };
 
+  const doCopy = async () => {
+    if (!currentGraph || !currentTable) return;
+    try {
+      const how = await copyGraph(renderGraph(currentGraph, currentTable, extras).svg);
+      setMessage(how === "vector" ? "Copied as vector artwork. Paste into Illustrator, PowerPoint or Keynote." : "Copied. In the desktop app the copy is full vector PDF.");
+    } catch (e) {
+      setMessage(`Copy failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   const commands: Command[] = useMemo(() => {
     const c: Command[] = [
       { id: "new-table", label: "New data table and graph", hint: "add create", run: () => setStart("table") },
@@ -205,6 +215,7 @@ export function App() {
     if (currentGraph) {
       const ug = updateGraph(currentGraph.id);
       c.push(
+        { id: "copy", label: "Copy graph (paste into Illustrator as vectors)", hint: "clipboard copy vector illustrator powerpoint", run: doCopy },
         { id: "exp-svg", label: "Export graph as SVG", hint: "vector save", run: () => doExport("svg") },
         { id: "exp-pdf", label: "Export graph as PDF", hint: "vector save", run: () => doExport("pdf") },
         { id: "exp-png", label: "Export graph as PNG (300 dpi)", hint: "image save", run: () => doExport("png") },
@@ -230,6 +241,11 @@ export function App() {
       if (!mod) return;
       const key = e.key.toLowerCase();
       const inField = (e.target as HTMLElement).closest("input, textarea, select");
+      if (key === "c" && !inField && currentGraph && !window.getSelection()?.toString()) {
+        e.preventDefault();
+        doCopy();
+        return;
+      }
       if (key === "k") {
         e.preventDefault();
         setPalette(true);
@@ -281,6 +297,7 @@ export function App() {
         <button onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable}>Analyze</button>
         <button onClick={() => currentTable && addGraph(currentTable)} disabled={!currentTable}>New graph</button>
         <span className="sep" />
+        <button onClick={doCopy} disabled={!currentGraph} title="Copy the graph (Ctrl/⌘+C) and paste it into Illustrator as editable vectors">Copy graph</button>
         <span className="export-group">
           Export
           <button onClick={() => doExport("pdf")} disabled={!currentGraph}>PDF</button>
