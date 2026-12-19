@@ -4,3 +4,4 @@ export * from "./scale";
 export * from "./render";
 export * from "./templates";
 export * from "./examples";
+export * from "./page";

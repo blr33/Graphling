@@ -125,3 +125,7 @@ export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle 
 export function newAnalysis(tableId: string, type: Analysis["type"], name: string, options: Analysis["options"] = {}): Analysis {
   return { id: uid("a"), name, tableId, type, options };
 }
+
+export function newLayout(name: string, width = 519, height = 340): import("./model").LayoutPage {
+  return { id: uid("l"), name, width, height, items: [] };
+}

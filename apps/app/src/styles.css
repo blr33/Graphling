@@ -197,3 +197,54 @@ kbd { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; paddin
 .example-card .thumb { align-self: center; }
 .example-card .thumb svg { width: 230px; height: auto; }
 .example-card span { color: var(--muted); font-size: 12px; }
+
+/* Direct manipulation: annotations, titles, reference lines. */
+.draw-tools { display: flex; gap: 6px; }
+.draw-tools button { font-size: 12px; padding: 3px 9px; }
+.ann-hit, .title-grab, .ref-grab, .end-handle, .item-hit, .page-corner, .item-corner { position: absolute; pointer-events: auto; }
+.ann-hit { cursor: move; border-radius: 2px; }
+.ann-hit:hover { outline: 1px dashed rgba(34, 195, 166, 0.7); }
+.ann-hit.on { outline: 1.5px dashed var(--select); background: rgba(34, 195, 166, 0.06); }
+.end-handle { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 1.5px solid var(--select); cursor: crosshair; }
+.title-grab { cursor: move; border-radius: 2px; }
+.title-grab:hover { outline: 1px dashed rgba(34, 195, 166, 0.7); }
+.ref-grab.y { cursor: ns-resize; }
+.ref-grab.x { cursor: ew-resize; }
+.ref-grab:hover { background: rgba(34, 195, 166, 0.18); }
+.axis-grab.xcat { cursor: default; }
+
+/* Floating options card opened by double-click. It does not block the window. */
+.popover { position: fixed; z-index: 20; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(16, 24, 40, 0.22); max-height: 80vh; display: flex; flex-direction: column; }
+.popover-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.popover-body { padding: 10px 12px; overflow: auto; }
+.popover select, .popover input[type="text"], .popover .field input:not([type="color"]), .popover textarea { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font: inherit; }
+.popover h4 { margin: 10px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.popover .seg { margin-bottom: 8px; }
+.seg.small button { padding: 3px 6px; font-size: 12px; }
+.field.narrow { flex: 0 0 52px; }
+.field input[type="color"] { width: 44px; height: 26px; padding: 1px; border: 1px solid var(--line); border-radius: 5px; }
+.ref-lines { border-top: 1px solid var(--line); margin-top: 8px; }
+.ref-line-row { display: grid; grid-template-columns: 1fr 1.2fr 52px 0.8fr 22px; gap: 5px; align-items: end; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.ref-line-row .label-in { grid-column: 1 / -1; margin: 0; }
+.danger-link.link { color: #b42318; margin-top: 8px; }
+
+/* Top-level tabs. */
+.tabs { display: flex; gap: 2px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 16px; color: var(--muted); font-weight: 600; }
+.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs button:hover { color: var(--accent); }
+
+/* Layout pages. */
+.layout-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.layout-tools select, .layout-tools input { padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; }
+.layout-tools input.mm { width: 56px; }
+.layout-tools .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.page-stage { padding: 4px 24px 24px 4px; }
+.page-paper { position: relative; background: #fff; box-shadow: 0 1px 4px rgba(16, 24, 40, 0.18); user-select: none; }
+.page-paper .graph-overlay { pointer-events: auto; }
+.item-hit { cursor: move; }
+.item-hit:hover { outline: 1px dashed rgba(34, 195, 166, 0.7); }
+.item-hit.on { outline: 1.5px dashed var(--select); }
+.item-corner, .page-corner { width: 12px; height: 12px; border: 1.5px solid var(--accent); background: #fff; border-radius: 2px; cursor: nwse-resize; }
+.page-corner { border-color: #98a2b3; }
+.marquee { position: absolute; border: 1px solid var(--select); background: rgba(34, 195, 166, 0.1); pointer-events: none; }

@@ -1,5 +1,8 @@
 <div align="center">
-  <img src="assets/logo.svg" alt="Graphling" height="72" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+    <img src="assets/logo.svg" alt="Graphling" height="72" />
+  </picture>
   <p><strong>Free, open-source graphing and statistics for bench scientists.</strong><br/>
   Typed data tables, live-linked analyses and publication-ready graphs, with an interface built around direct manipulation.</p>
 
@@ -35,6 +38,10 @@ Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the r
   - Significance brackets with asterisks come straight from the linked analysis, and an optional dashed line separates the control group.
 - **Journal presets.** Nature (default), Science and Cell styles follow each journal's figure rules: Arial or Helvetica at 6–7 pt, 0.5 pt lines, print-size panels, and the journal's panel letters (Nature bold lowercase "a"; Science and Cell bold capitals "A"). A "Classic" style (large, bold text) is also available. Viridis is the default palette.
 - **Starts nearly empty; examples kept separate.** A new table holds a few starter values only. The Examples menu opens six complete, synthetic datasets shaped like common chemical biology figures (target engagement with Dunnett's test, degrader DC50, viability IC50, knockdown bar graph, distributions, standard curve) in any journal style.
+- **Double-click anything for its options.** Double-click an axis for linear or log scale, range, tick interval, tick length and tick label size, and reference lines (solid, dashed or dotted) that you can then drag into place. Double-click a group, the title or a text box to edit it. Options open in a small card that never blocks the window.
+- **Text, arrows and lines** on any graph or layout, dragged into place. Arrowheads are real filled shapes, so they stay editable in Illustrator.
+- **Layout pages** (the Layout tab) arrange several graphs, text and arrows into a figure. Set the page size by journal preset, by typing millimetres, or by dragging its corner. Drag a rectangle to select items, then Ctrl/⌘+C copies just those as vectors.
+- **Group labels at any angle:** automatic, flat, 45° or 90°.
 - **Search everything.** Press Ctrl/⌘+K and type, for example, "error bars", "log" or "export".
 - **Copy into Illustrator.** Press Ctrl/⌘+C (or **Copy graph**) and paste into Illustrator, PowerPoint or Keynote. The desktop app puts the graph on the clipboard as vector PDF and SVG (plus a PNG fallback), so it arrives as editable shapes and text.
 - **Export.** PDF and SVG (vector), PNG at 300 dpi. Projects are plain JSON (`.graphling`).

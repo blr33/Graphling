@@ -1,5 +1,5 @@
 import { describe } from "@graphling/stats";
-import type { Cell, ColumnTable, DataTable, GraphSpec, XYTable } from "./model";
+import type { Annotation, AxisSpec, Cell, ColumnTable, DataTable, GraphSpec, LineDash, XYTable } from "./model";
 import { linearScale, logScale, type Scale } from "./scale";
 import { palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
 
@@ -38,6 +38,12 @@ export interface Layout {
   groups: { seriesId: string; cx: number; halfWidth: number; bounds: Rect }[];
   yAxis: { min: number; max: number; log: boolean; region: Rect };
   xAxis: { min: number; max: number; log: boolean; region: Rect } | null;
+  /** The graph title's box, when there is a title. */
+  title?: Rect;
+  /** Reference lines, with their position in graph points, for drag handles. */
+  refLines: { id: string; axis: "x" | "y"; pos: number }[];
+  /** Bounds of each annotation, for selection and dragging. */
+  annotations: { id: string; bounds: Rect }[];
 }
 
 export interface Rendered {
@@ -118,24 +124,113 @@ export function renderGraph(spec: GraphSpec, table: DataTable, extras: RenderExt
 }
 
 function makeScale(axis: GraphSpec["yAxis"], lo: number, hi: number, includeZero: boolean): Scale {
-  return axis.scale === "log10" ? logScale(lo, hi, axis.min, axis.max) : linearScale(lo, hi, axis.min, axis.max, includeZero);
+  return axis.scale === "log10" ? logScale(lo, hi, axis.min, axis.max) : linearScale(lo, hi, axis.min, axis.max, includeZero, axis.tickInterval);
 }
 
+/** Tick mark length for an axis: its own setting, or the style's default. */
+const tickLen = (axis: AxisSpec, style: GraphStyle) => (axis.tickLength != null && axis.tickLength >= 0 ? axis.tickLength : style.tickLength);
+/** Tick label size for an axis: its own setting, or the style's default. */
+const tickFont = (axis: AxisSpec, style: GraphStyle, fs: number) => (axis.tickLabelSize && axis.tickLabelSize > 0 ? axis.tickLabelSize : fs * style.tickLabelScale);
+const dashArray = (d: LineDash | undefined, w: number) => (d === "dashed" ? ` stroke-dasharray="${f2(w * 6 + 2)} ${f2(w * 4 + 1.5)}"` : d === "dotted" ? ` stroke-dasharray="${f2(Math.max(w, 0.4))} ${f2(w * 3 + 1)}" stroke-linecap="round"` : "");
+
 /** Space taken to the left of the plot by the Y axis ticks, labels and title. */
-function yAxisWidth(scale: Scale, style: GraphStyle, fontSize: number, hasTitle: boolean) {
-  const tickSize = fontSize * style.tickLabelScale;
+function yAxisWidth(scale: Scale, style: GraphStyle, spec: GraphSpec) {
+  const fontSize = spec.fontSize;
+  const tickSize = tickFont(spec.yAxis, style, fontSize);
   const labelW = Math.max(...scale.ticks.map((t) => textWidth(scale.format(t), tickSize)), 0);
-  return (style.tickDirection === "out" ? style.tickLength : 0) + style.tickLabelGap + labelW + (hasTitle ? style.axisTitleGap + fontSize : 0);
+  return (style.tickDirection === "out" ? tickLen(spec.yAxis, style) : 0) + style.tickLabelGap + labelW + (spec.yAxis.title ? style.axisTitleGap + fontSize : 0);
+}
+
+/** Reference lines across the plot at data values on either axis. */
+function drawRefLines(svg: Svg, axis: AxisSpec, which: "x" | "y", toPos: (v: number) => number, plot: Rect, fs: number, out: Layout["refLines"]) {
+  for (const r of axis.refLines ?? []) {
+    if (!Number.isFinite(r.value)) continue;
+    const pos = toPos(r.value);
+    if (!Number.isFinite(pos)) continue;
+    if (which === "y" ? pos < plot.y - 0.5 || pos > plot.y + plot.h + 0.5 : pos < plot.x - 0.5 || pos > plot.x + plot.w + 0.5) continue;
+    const extra = `${dashArray(r.dash, r.width)} data-role="refline" data-ref="${esc(r.id)}"`;
+    if (which === "y") svg.line(plot.x, pos, plot.x + plot.w, pos, r.color, r.width, extra);
+    else svg.line(pos, plot.y, pos, plot.y + plot.h, r.color, r.width, extra);
+    if (r.label) {
+      if (which === "y") svg.text(plot.x + plot.w - 1, pos - fs * 0.25, r.label, fs * 0.85, "end", ` font-weight="400"`);
+      else svg.text(pos + 2, plot.y + fs * 0.9, r.label, fs * 0.85, "start", ` font-weight="400"`);
+    }
+    out.push({ id: r.id, axis: which, pos });
+  }
+}
+
+/** Approximate box of an annotation, for selection and layout. */
+export function annotationBounds(a: Annotation): Rect {
+  if (a.kind === "text") {
+    const size = a.fontSize ?? 7;
+    const lines = (a.text ?? "").split("\n");
+    const w = Math.max(size, ...lines.map((l) => textWidth(l, size) * (a.bold ? 1.08 : 1)));
+    return { x: a.x, y: a.y - size * 0.85, w, h: size * 1.2 * lines.length };
+  }
+  const x2 = a.x2 ?? a.x + 30;
+  const y2 = a.y2 ?? a.y;
+  const pad = 3;
+  return { x: Math.min(a.x, x2) - pad, y: Math.min(a.y, y2) - pad, w: Math.abs(x2 - a.x) + 2 * pad, h: Math.abs(y2 - a.y) + 2 * pad };
+}
+
+/** SVG markup for one annotation. Arrowheads are filled paths, not markers, so they survive PDF and Illustrator. */
+export function annotationSvg(a: Annotation, fontFamily: string): string {
+  const color = a.color || "#000000";
+  if (a.kind === "text") {
+    const size = a.fontSize ?? 7;
+    const lines = (a.text ?? "").split("\n");
+    return lines
+      .map((l, i) => `<text x="${f2(a.x)}" y="${f2(a.y + i * size * 1.2)}" font-family="${esc(fontFamily)}" font-weight="${a.bold ? 700 : 400}" font-size="${f2(size)}" fill="${esc(color)}" data-role="annotation" data-ann="${esc(a.id)}">${esc(l)}</text>`)
+      .join("");
+  }
+  const w = a.width ?? 0.75;
+  const x2 = a.x2 ?? a.x + 30;
+  const y2 = a.y2 ?? a.y;
+  const ang = Math.atan2(y2 - a.y, x2 - a.x);
+  const head = a.kind === "arrow" ? Math.max(3, w * 5) : 0;
+  // Stop the shaft at the base of the head so the tip stays sharp.
+  const ex = x2 - Math.cos(ang) * head * 0.8;
+  const ey = y2 - Math.sin(ang) * head * 0.8;
+  let out = `<line x1="${f2(a.x)}" y1="${f2(a.y)}" x2="${f2(ex)}" y2="${f2(ey)}" stroke="${esc(color)}" stroke-width="${f2(w)}"${dashArray(a.dash, w)} data-role="annotation" data-ann="${esc(a.id)}"/>`;
+  if (head) {
+    const s = head * 0.45;
+    const bx = x2 - Math.cos(ang) * head;
+    const by = y2 - Math.sin(ang) * head;
+    const p1 = [bx + Math.sin(ang) * s, by - Math.cos(ang) * s];
+    const p2 = [bx - Math.sin(ang) * s, by + Math.cos(ang) * s];
+    out += `<path d="M${f2(x2)},${f2(y2)}L${f2(p1[0])},${f2(p1[1])}L${f2(p2[0])},${f2(p2[1])}Z" fill="${esc(color)}" stroke="none" data-role="annotation" data-ann="${esc(a.id)}"/>`;
+  }
+  return out;
+}
+
+/** Title (draggable), annotations and panel letter: everything drawn last, on top. */
+function drawOverlays(svg: Svg, spec: GraphSpec, style: GraphStyle, plot: Rect, layout: Pick<Layout, "title" | "annotations">) {
+  const fs = spec.fontSize;
+  if (spec.title) {
+    const size = fs * 1.15;
+    const dx = spec.titleOffset?.dx ?? 0;
+    const dy = spec.titleOffset?.dy ?? 0;
+    const cx = plot.x + plot.w / 2 + dx;
+    const by = style.margin + fs + dy;
+    svg.text(cx, by, spec.title, size, "middle", ` data-role="title"`);
+    const w = textWidth(spec.title, size);
+    layout.title = { x: cx - w / 2, y: by - size * 0.85, w, h: size * 1.1 };
+  }
+  for (const a of spec.annotations ?? []) {
+    svg.raw(annotationSvg(a, style.fontFamily));
+    layout.annotations.push({ id: a.id, bounds: annotationBounds(a) });
+  }
+  drawPanelLabel(svg, spec, style);
 }
 
 function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: GraphStyle) {
   const fs = spec.fontSize;
-  const tickSize = fs * style.tickLabelScale;
+  const tickSize = tickFont(spec.yAxis, style, fs);
   const x = plot.x;
   const lw = style.axisLineWidth;
   svg.raw(`<g data-role="yaxis">`);
   svg.line(x, plot.y, x, plot.y + plot.h, "#000000", lw);
-  const tl = style.tickDirection === "out" ? -style.tickLength : style.tickLength;
+  const tl = style.tickDirection === "out" ? -tickLen(spec.yAxis, style) : tickLen(spec.yAxis, style);
   let labelW = 0;
   for (const t of scale.ticks) {
     const y = plot.y + plot.h * (1 - scale.norm(t));
@@ -188,10 +283,12 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   // Horizontal layout.
   const slot = spec.plotWidth / n;
   const labels = cols.map((c) => c.name);
-  const maxLabel = Math.max(0, ...labels.map((l) => textWidth(l, tickSize)));
-  const rotate = maxLabel > slot * 0.95;
-  const labelBlock = rotate ? maxLabel * Math.SQRT1_2 + tickSize * 0.7 : tickSize;
-  const left = style.margin + yAxisWidth(yScale, style, fs, !!spec.yAxis.title);
+  const xTick = tickFont(spec.xAxis, style, fs);
+  const maxLabel = Math.max(0, ...labels.map((l) => textWidth(l, xTick)));
+  const want = spec.xAxis.labelAngle ?? "auto";
+  const angle = want === "auto" ? (maxLabel > slot * 0.95 ? 45 : 0) : want;
+  const labelBlock = angle === 45 ? maxLabel * Math.SQRT1_2 + xTick * 0.7 : angle === 90 ? maxLabel + xTick * 0.3 : xTick;
+  const left = style.margin + yAxisWidth(yScale, style, spec);
   const top = topMargin(spec, style, fs);
   const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
   const xTitleH = spec.xAxis.title ? style.axisTitleGap + fs : 0;
@@ -205,7 +302,8 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   const lw = spec.lineWidth;
   const groups: Layout["groups"] = [];
 
-  if (spec.title) svg.text(plot.x + plot.w / 2, style.margin + fs, spec.title, fs * 1.15, "middle", ` data-role="title"`);
+  const refs: Layout["refLines"] = [];
+  drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, refs);
 
   cols.forEach((c, i) => {
     const cx = plot.x + slot * (i + 0.5);
@@ -324,18 +422,24 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   const ly = plot.y + plot.h + style.tickLabelGap + fs * 0.2;
   labels.forEach((l, i) => {
     const cx = plot.x + slot * (i + 0.5);
-    if (rotate) {
-      const ax = cx + tickSize * 0.35;
-      const ay = ly + tickSize * 0.45;
-      svg.text(ax, ay, l, tickSize, "end", ` transform="rotate(-45 ${f2(ax)} ${f2(ay)})"`);
-    }
-    else svg.text(cx, ly + tickSize * 0.8, l, tickSize, "middle");
+    if (angle === 45) {
+      const ax = cx + xTick * 0.35;
+      const ay = ly + xTick * 0.45;
+      svg.text(ax, ay, l, xTick, "end", ` transform="rotate(-45 ${f2(ax)} ${f2(ay)})"`);
+    } else if (angle === 90) {
+      const ax = cx + xTick * 0.35;
+      const ay = ly;
+      svg.text(ax, ay, l, xTick, "end", ` transform="rotate(-90 ${f2(ax)} ${f2(ay)})"`);
+    } else svg.text(cx, ly + xTick * 0.8, l, xTick, "middle");
   });
   if (spec.xAxis.title) svg.text(plot.x + plot.w / 2, ly + labelBlock + style.axisTitleGap + fs * 0.8, spec.xAxis.title, fs, "middle");
   svg.raw(`</g>`);
 
-  drawPanelLabel(svg, spec, style);
+  const over: Pick<Layout, "title" | "annotations"> = { annotations: [] };
+  drawOverlays(svg, spec, style, plot, over);
   return finish(svg, width, height, {
+    ...over,
+    refLines: refs,
     width,
     height,
     plot,
@@ -378,25 +482,28 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   if (!Number.isFinite(xlo)) [xlo, xhi, ylo, yhi] = [0, 1, 0, 1];
   const xScale = makeScale(spec.xAxis, xlo, xhi, false);
   const yScale = makeScale(spec.yAxis, ylo, yhi, spec.yAxis.scale === "linear" && ylo >= 0);
-  const left = style.margin + yAxisWidth(yScale, style, fs, !!spec.yAxis.title);
+  const left = style.margin + yAxisWidth(yScale, style, spec);
   const top = topMargin(spec, style, fs);
   const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
   const multi = table.datasets.length > 1;
   const legendW = multi ? fs * 1.5 + spec.symbolSize + Math.max(...table.datasets.map((d) => textWidth(d.name, tickSize))) : 0;
+  const xTickSize = tickFont(spec.xAxis, style, fs);
   const lastTick = xScale.format(xScale.ticks[xScale.ticks.length - 1] ?? 0);
-  const width = left + plot.w + Math.max(style.margin, textWidth(lastTick, tickSize) / 2 + 2) + legendW;
+  const width = left + plot.w + Math.max(style.margin, textWidth(lastTick, xTickSize) / 2 + 2) + legendW;
   const xt = spec.xAxis.title || table.xTitle;
   const xTitleH = xt ? style.axisTitleGap + fs : 0;
-  const tickOut = style.tickDirection === "out" ? style.tickLength : 0;
-  const height = top + plot.h + tickOut + style.tickLabelGap + tickSize + xTitleH + style.margin;
+  const tickOut = style.tickDirection === "out" ? tickLen(spec.xAxis, style) : 0;
+  const height = top + plot.h + tickOut + style.tickLabelGap + xTickSize + xTitleH + style.margin;
   const svg = new Svg(style);
   const X = (v: number) => plot.x + plot.w * xScale.norm(v);
   const Y = (v: number) => plot.y + plot.h * (1 - yScale.norm(v));
   const inside = (x: number, y: number) => x >= plot.x - 0.5 && x <= plot.x + plot.w + 0.5 && y >= plot.y - 0.5 && y <= plot.y + plot.h + 0.5;
   const groups: Layout["groups"] = [];
-  if (spec.title) svg.text(plot.x + plot.w / 2, style.margin + fs, spec.title, fs * 1.15, "middle", ` data-role="title"`);
   svg.raw(`<defs><clipPath id="plotclip"><rect x="${f2(plot.x)}" y="${f2(plot.y - 1)}" width="${f2(plot.w + 1)}" height="${f2(plot.h + 1)}"/></clipPath></defs>`);
 
+  const refs: Layout["refLines"] = [];
+  drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, refs);
+  drawRefLines(svg, spec.xAxis, "x", X, plot, fs, refs);
   table.datasets.forEach((ds, di) => {
     const color = seriesColor(spec.palette, di, table.datasets.length, spec.series[ds.id]?.color);
     const sym = spec.series[ds.id]?.symbol ?? (["circle", "square", "triangle", "diamond"] as const)[di % 4];
@@ -459,17 +566,20 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   svg.raw(`<g data-role="xaxis">`);
   const yb = plot.y + plot.h;
   svg.line(plot.x, yb, plot.x + plot.w, yb, "#000000", style.axisLineWidth);
-  const tl = style.tickDirection === "out" ? style.tickLength : -style.tickLength;
+  const tl = style.tickDirection === "out" ? tickLen(spec.xAxis, style) : -tickLen(spec.xAxis, style);
   for (const t of xScale.ticks) {
     const x = X(t);
     svg.line(x, yb, x, yb + tl, "#000000", style.axisLineWidth);
-    svg.text(x, yb + Math.max(0, tl) + style.tickLabelGap + tickSize * 0.8, xScale.format(t), tickSize, "middle");
+    svg.text(x, yb + Math.max(0, tl) + style.tickLabelGap + xTickSize * 0.8, xScale.format(t), xTickSize, "middle");
   }
-  if (xt) svg.text(plot.x + plot.w / 2, yb + Math.max(0, tl) + style.tickLabelGap + tickSize + style.axisTitleGap + fs * 0.8, xt, fs, "middle");
+  if (xt) svg.text(plot.x + plot.w / 2, yb + Math.max(0, tl) + style.tickLabelGap + xTickSize + style.axisTitleGap + fs * 0.8, xt, fs, "middle");
   svg.raw(`</g>`);
 
-  drawPanelLabel(svg, spec, style);
+  const over: Pick<Layout, "title" | "annotations"> = { annotations: [] };
+  drawOverlays(svg, spec, style, plot, over);
   return finish(svg, width, height, {
+    ...over,
+    refLines: refs,
     width,
     height,
     plot,
@@ -480,7 +590,6 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   });
 }
 
-/** Draws the panel letter at the top left, in bold, in the preset's case and size. */
 /** Room above the plot: graph title, panel letter, and any part of a long Y title that overhangs the plot. */
 function topMargin(spec: GraphSpec, style: GraphStyle, fs: number): number {
   const overhang = spec.yAxis.title ? Math.max(0, (textWidth(spec.yAxis.title, fs) - spec.plotHeight) / 2) : 0;
@@ -488,6 +597,7 @@ function topMargin(spec: GraphSpec, style: GraphStyle, fs: number): number {
   return style.margin + (spec.title ? fs * 1.6 : 0) + letter + Math.max(fs * 0.3, overhang + fs * 0.2);
 }
 
+/** Draws the panel letter at the top left, in bold, in the preset's case and size. */
 function drawPanelLabel(svg: Svg, spec: GraphSpec, style: GraphStyle) {
   const raw = (spec.panelLabel ?? "").trim();
   if (!raw) return;

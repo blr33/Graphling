@@ -5,6 +5,7 @@ import {
   newAnalysis,
   newColumnTable,
   newGraph,
+  newLayout,
   newXYTable,
   PALETTES,
   STYLES,
@@ -13,6 +14,8 @@ import {
   type AnalysisType,
   type DataTable,
   type GraphSpec,
+  type LayoutPage,
+  type PlacedSource,
   type Project,
   type StyleName,
 } from "@graphling/plot";
@@ -23,14 +26,18 @@ import { ExamplesDialog } from "./components/ExamplesDialog";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FormatPanel } from "./components/FormatPanel";
 import { GraphView } from "./components/GraphView";
+import { LayoutView, arrange } from "./components/LayoutView";
 import { ResultsView } from "./components/ResultsView";
 import { StartScreen, type StartChoice } from "./components/StartScreen";
 import { TableView } from "./components/TableView";
 import { copyGraph, exportPdf, exportPng, exportSvg } from "./export";
+import { renderPage } from "@graphling/plot";
 import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
 
-type Sel = { type: "table" | "analysis" | "graph"; id: string } | null;
+type Kind = "table" | "analysis" | "graph" | "layout";
+type Sel = { type: Kind; id: string } | null;
+const TABS: [Kind, string][] = [["table", "Data"], ["graph", "Graph"], ["analysis", "Analysis"], ["layout", "Layout"]];
 const AUTOSAVE = "graphling-autosave";
 
 function loadAutosave(): Project | null {
@@ -52,6 +59,8 @@ export function App() {
   const [palette, setPalette] = useState(false);
   const [examples, setExamples] = useState(false);
   const [selectedSeries, setSelectedSeries] = useState<string[]>([]);
+  const [layoutSel, setLayoutSel] = useState<string[]>([]);
+  const [lastOf, setLastOf] = useState<Partial<Record<Kind, string>>>({});
   const [zoom, setZoom] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
   const [resume] = useState(loadAutosave);
@@ -78,6 +87,10 @@ export function App() {
 
   const updateTable = useCallback(
     (id: string) => (fn: (t: DataTable) => DataTable, key?: string) => update((p) => ({ ...p, tables: p.tables.map((t) => (t.id === id ? fn(t) : t)) }), key ? `${id}-${key}` : undefined),
+    [update],
+  );
+  const updateLayout = useCallback(
+    (id: string) => (fn: (l: LayoutPage) => LayoutPage, key?: string) => update((p) => ({ ...p, layouts: (p.layouts ?? []).map((l) => (l.id === id ? fn(l) : l)) }), key ? `${id}-${key}` : undefined),
     [update],
   );
   const updateGraph = useCallback(
@@ -144,7 +157,8 @@ export function App() {
         };
       }
       if (s.type === "analysis") return { ...p, analyses: p.analyses.filter((a) => a.id !== s.id), graphs: p.graphs.map((g) => (g.analysisId === s.id ? { ...g, analysisId: undefined } : g)) };
-      return { ...p, graphs: p.graphs.filter((g) => g.id !== s.id) };
+      if (s.type === "layout") return { ...p, layouts: (p.layouts ?? []).filter((l) => l.id !== s.id) };
+      return { ...p, graphs: p.graphs.filter((g) => g.id !== s.id), layouts: (p.layouts ?? []).map((l) => ({ ...l, items: l.items.filter((i) => i.kind !== "graph" || i.graphId !== s.id) })) };
     });
     setSel(null);
   };
@@ -156,7 +170,9 @@ export function App() {
           ? { ...p, tables: p.tables.map((t) => (t.id === s.id ? { ...t, name } : t)) }
           : s.type === "analysis"
             ? { ...p, analyses: p.analyses.map((a) => (a.id === s.id ? { ...a, name } : a)) }
-            : { ...p, graphs: p.graphs.map((g) => (g.id === s.id ? { ...g, name } : g)) },
+            : s.type === "layout"
+              ? { ...p, layouts: (p.layouts ?? []).map((l) => (l.id === s.id ? { ...l, name } : l)) }
+              : { ...p, graphs: p.graphs.map((g) => (g.id === s.id ? { ...g, name } : g)) },
       `rename-${s.id}`,
     );
 
@@ -185,24 +201,47 @@ export function App() {
   };
   const extras = useMemo(() => (currentGraph ? graphExtras(currentGraph) : { brackets: [], fits: [] }), [currentGraph, outputs]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const currentLayout = sel?.type === "layout" ? project.layouts?.find((l) => l.id === sel.id) : undefined;
+  // Every graph drawn once, for placing on layout pages.
+  const sources = useMemo(() => {
+    const m = new Map<string, PlacedSource>();
+    if (!currentLayout && sel?.type !== "layout") return m;
+    for (const g of project.graphs) {
+      const t = table(g.tableId);
+      if (!t) continue;
+      const r = renderGraph(g, t, graphExtras(g));
+      m.set(g.id, { svg: r.svg, width: r.layout.width, height: r.layout.height });
+    }
+    return m;
+  }, [project.graphs, project.tables, outputs, sel?.type]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** What Copy and Export act on: the current graph, or the current layout page (or its selection). */
+  const target = (): { svg: string; name: string } | null => {
+    if (currentLayout) return { svg: renderPage(currentLayout, sources, layoutSel.length ? layoutSel : undefined).svg, name: currentLayout.name };
+    if (currentGraph && currentTable) return { svg: renderGraph(currentGraph, currentTable, extras).svg, name: currentGraph.name };
+    return null;
+  };
+
   const doExport = async (fmt: "svg" | "png" | "pdf") => {
-    if (!currentGraph || !currentTable) {
-      setMessage("Select a graph to export.");
+    const t = target();
+    if (!t) {
+      setMessage("Select a graph or layout to export.");
       return;
     }
-    const svg = renderGraph(currentGraph, currentTable, extras).svg;
+    const { svg, name } = t;
     try {
-      const ok = fmt === "svg" ? await exportSvg(svg, currentGraph.name) : fmt === "png" ? await exportPng(svg, currentGraph.name, 300) : await exportPdf(svg, currentGraph.name);
-      if (ok) setMessage(`Exported ${currentGraph.name} as ${fmt.toUpperCase()}.`);
+      const ok = fmt === "svg" ? await exportSvg(svg, name) : fmt === "png" ? await exportPng(svg, name, 300) : await exportPdf(svg, name);
+      if (ok) setMessage(`Exported ${name} as ${fmt.toUpperCase()}.`);
     } catch (e) {
       setMessage(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
   const doCopy = async () => {
-    if (!currentGraph || !currentTable) return;
+    const t = target();
+    if (!t) return;
     try {
-      const how = await copyGraph(renderGraph(currentGraph, currentTable, extras).svg);
+      const how = await copyGraph(t.svg);
       setMessage(how === "vector" ? "Copied as vector artwork. Paste into Illustrator, PowerPoint or Keynote." : "Copied. In the desktop app the copy is full vector PDF.");
     } catch (e) {
       setMessage(`Copy failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -216,6 +255,7 @@ export function App() {
       { id: "open", label: "Open project…", hint: "file load", run: open },
       { id: "examples", label: "Open example data…", hint: "sample demo nature science cell", run: () => setExamples(true) },
       { id: "save", label: "Save project…", hint: "file", run: save },
+      { id: "layout", label: "New layout page", hint: "figure arrange panels page", run: () => newLayoutPage() },
       { id: "undo", label: "Undo", run: undo },
       { id: "redo", label: "Redo", run: redo },
     ];
@@ -256,7 +296,7 @@ export function App() {
       if (!mod) return;
       const key = e.key.toLowerCase();
       const inField = (e.target as HTMLElement).closest("input, textarea, select");
-      if (key === "c" && !inField && currentGraph && !window.getSelection()?.toString()) {
+      if (key === "c" && !inField && (currentGraph || currentLayout) && !window.getSelection()?.toString()) {
         e.preventDefault();
         doCopy();
         return;
@@ -283,11 +323,46 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  useEffect(() => setSelectedSeries([]), [sel?.id]);
+  useEffect(() => {
+    setSelectedSeries([]);
+    setLayoutSel([]);
+    if (sel) setLastOf((m) => ({ ...m, [sel.type]: sel.id }));
+  }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const newLayoutPage = () => {
+    const n = (project.layouts?.length ?? 0) + 1;
+    let page = newLayout(`Layout ${n}`);
+    // Start with every graph of the project laid out in rows.
+    page = { ...page, items: project.graphs.map((g) => ({ id: `i-${g.id}-${Date.now()}`, kind: "graph" as const, graphId: g.id, x: 0, y: 0, scale: 1 })) };
+    const placed = arrange(page, sources.size ? sources : renderAll());
+    update((p) => ({ ...p, layouts: [...(p.layouts ?? []), placed] }));
+    setSel({ type: "layout", id: placed.id });
+  };
+  const renderAll = () => {
+    const m = new Map<string, PlacedSource>();
+    for (const g of project.graphs) {
+      const t = table(g.tableId);
+      if (!t) continue;
+      const r = renderGraph(g, t, graphExtras(g));
+      m.set(g.id, { svg: r.svg, width: r.layout.width, height: r.layout.height });
+    }
+    return m;
+  };
+
+  /** Switching tabs reopens the item last viewed in that tab, or the first one. */
+  const openTab = (kind: Kind) => {
+    const list: { id: string }[] = kind === "table" ? project.tables : kind === "graph" ? project.graphs : kind === "analysis" ? project.analyses : project.layouts ?? [];
+    const remembered = lastOf[kind];
+    const id = list.find((x) => x.id === remembered)?.id ?? (kind === "graph" && currentTable ? project.graphs.find((g) => g.tableId === currentTable.id)?.id : undefined) ?? list[0]?.id;
+    if (id) setSel({ type: kind, id });
+    else if (kind === "layout" && project.graphs.length) newLayoutPage();
+    else if (kind === "analysis" && currentTable) setAnalyzeFor(currentTable.id);
+    else setMessage(kind === "layout" ? "Make a graph first, then add it to a layout." : kind === "analysis" ? "Choose a data table, then click Analyze." : "Nothing here yet.");
+  };
 
   // The "family" of the current item: its data table plus every result and graph made from it.
   const familyOf = (s: NonNullable<Sel>) =>
-    s.type === "table" ? s.id : s.type === "analysis" ? project.analyses.find((a) => a.id === s.id)?.tableId : project.graphs.find((g) => g.id === s.id)?.tableId;
+    s.type === "table" ? s.id : s.type === "analysis" ? project.analyses.find((a) => a.id === s.id)?.tableId : s.type === "graph" ? project.graphs.find((g) => g.id === s.id)?.tableId : undefined;
   const navItem = (s: NonNullable<Sel>, name: string, icon: string) => (
     <li key={s.id} className={`${sel?.id === s.id ? "on" : ""} ${currentTable && familyOf(s) === currentTable.id ? "family" : ""}`} onClick={() => setSel(s)} title={currentTable && familyOf(s) === currentTable.id ? `Linked to ${currentTable.name}` : undefined}>
       <span className="nav-icon">{icon}</span>
@@ -313,28 +388,39 @@ export function App() {
         <button onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable}>Analyze</button>
         <button onClick={() => currentTable && addGraph(currentTable)} disabled={!currentTable}>New graph</button>
         <span className="sep" />
-        <button onClick={doCopy} disabled={!currentGraph} title="Copy the graph (Ctrl/⌘+C) and paste it into Illustrator as editable vectors">Copy graph</button>
+        <button onClick={doCopy} disabled={!currentGraph && !currentLayout} title="Copy (Ctrl/⌘+C) and paste into Illustrator as editable vectors">{currentLayout ? (layoutSel.length ? "Copy selection" : "Copy layout") : "Copy graph"}</button>
         <span className="export-group">
           Export
-          <button onClick={() => doExport("pdf")} disabled={!currentGraph}>PDF</button>
-          <button onClick={() => doExport("svg")} disabled={!currentGraph}>SVG</button>
-          <button onClick={() => doExport("png")} disabled={!currentGraph}>PNG</button>
+          <button onClick={() => doExport("pdf")} disabled={!currentGraph && !currentLayout}>PDF</button>
+          <button onClick={() => doExport("svg")} disabled={!currentGraph && !currentLayout}>SVG</button>
+          <button onClick={() => doExport("png")} disabled={!currentGraph && !currentLayout}>PNG</button>
         </span>
         <span className="spacer" />
         <button className="search" onClick={() => setPalette(true)}>Search actions <kbd>⌘K</kbd></button>
       </header>
 
+      <nav className="tabs" aria-label="Sections">
+        {TABS.map(([kind, label]) => (
+          <button key={kind} className={sel?.type === kind ? "on" : ""} onClick={() => openTab(kind)}>{label}</button>
+        ))}
+      </nav>
+
       <div className="body">
         <nav className="navigator">
           <h4>Data tables</h4>
           <ul>{project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥"))}</ul>
-          <h4>Results</h4>
+          <h4>Analysis</h4>
           <ul>
             {project.analyses.map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ"))}
             {!project.analyses.length && <li className="empty">Select a table and click Analyze.</li>}
           </ul>
           <h4>Graphs</h4>
           <ul>{project.graphs.map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫"))}</ul>
+          <h4>Layouts</h4>
+          <ul>
+            {(project.layouts ?? []).map((l) => navItem({ type: "layout", id: l.id }, l.name, "▦"))}
+            <li className="empty"><button className="link" onClick={newLayoutPage} disabled={!project.graphs.length}>+ New layout</button></li>
+          </ul>
         </nav>
 
         <main className="main">
@@ -362,7 +448,30 @@ export function App() {
               <GraphView spec={currentGraph} table={currentTable} brackets={extras.brackets} fits={extras.fits} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} zoom={zoom} />
             </>
           )}
-          {!sel && !start && <p className="empty-main">Choose a table, result or graph on the left, or press ⌘K to search for an action.</p>}
+          {currentLayout && (
+            <>
+              <div className="main-head">
+                <h2>{currentLayout.name}</h2>
+                <span className="zoom">
+                  <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>−</button>
+                  {Math.round(zoom * 100)}%
+                  <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>+</button>
+                </span>
+              </div>
+              <LayoutView
+                page={currentLayout}
+                graphs={project.graphs}
+                sources={sources}
+                update={updateLayout(currentLayout.id)}
+                selected={layoutSel}
+                setSelected={setLayoutSel}
+                onOpenGraph={(id) => setSel({ type: "graph", id })}
+                onCopy={doCopy}
+                zoom={zoom}
+              />
+            </>
+          )}
+          {!sel && !start && <p className="empty-main">Choose a table, analysis, graph or layout on the left, or press ⌘K to search for an action.</p>}
         </main>
 
         {currentGraph && currentTable && (

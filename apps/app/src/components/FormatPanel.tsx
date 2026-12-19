@@ -5,7 +5,7 @@ type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
 const MM = 2.835; // points per millimetre
 
-function NumField(props: { label: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: number }) {
+export function NumField(props: { label: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: number }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="field">
@@ -148,6 +148,18 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
           <span>Title</span>
           <input value={spec.xAxis.title} placeholder={table.kind === "xy" ? table.xTitle : ""} onChange={(e) => update((g) => ({ ...g, xAxis: { ...g.xAxis, title: e.target.value } }), "xtitle")} />
         </label>
+        {isColumn && (
+          <label className="field wide">
+            <span>Group label angle</span>
+            <select value={String(spec.xAxis.labelAngle ?? "auto")} onChange={(e) => update((g) => ({ ...g, xAxis: { ...g.xAxis, labelAngle: e.target.value === "auto" ? "auto" : (Number(e.target.value) as 0 | 45 | 90) } }))}>
+              <option value="auto">Automatic (angle long names)</option>
+              <option value="0">Flat</option>
+              <option value="45">45°</option>
+              <option value="90">90° (vertical)</option>
+            </select>
+          </label>
+        )}
+        <p className="note">Double-click an axis on the graph for ticks and reference lines.</p>
         {!isColumn && (
           <div className="pair">
             <NumField label="Minimum" value={spec.xAxis.min} onChange={(v) => update((g) => ({ ...g, xAxis: { ...g.xAxis, min: v } }))} />

@@ -1,0 +1,271 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PAGE_SIZES, renderPage, uid, type Annotation, type GraphSpec, type LayoutItem, type LayoutPage, type PlacedSource, type Rect } from "@graphling/plot";
+import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
+import { round1, startDrag, type Pt } from "./drag";
+import { AnnotationOptions, Popover } from "./ObjectOptions";
+
+type PageUpdate = (fn: (p: LayoutPage) => LayoutPage, coalesce?: string) => void;
+const MM = 2.835;
+
+interface Props {
+  page: LayoutPage;
+  graphs: GraphSpec[];
+  sources: Map<string, PlacedSource>;
+  update: PageUpdate;
+  selected: string[];
+  setSelected: (ids: string[]) => void;
+  onOpenGraph: (graphId: string) => void;
+  onCopy: () => void;
+  zoom: number;
+}
+
+const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Next free spot for a new graph: to the right of the last one if it fits, else on a new row. */
+export function nextSlot(page: LayoutPage, sources: Map<string, PlacedSource>, w: number): Pt {
+  const graphs = page.items.filter((i) => i.kind === "graph");
+  if (!graphs.length) return { x: 8, y: 8 };
+  const boxes = graphs.map((g) => ({ g, w: (sources.get(g.graphId)?.width ?? 100) * g.scale, h: (sources.get(g.graphId)?.height ?? 80) * g.scale }));
+  const rowY = Math.max(...boxes.map((b) => b.g.y));
+  const row = boxes.filter((b) => Math.abs(b.g.y - rowY) < 1);
+  const right = Math.max(...row.map((b) => b.g.x + b.w));
+  if (right + 4 + w <= page.width) return { x: right + 4, y: rowY };
+  return { x: 8, y: Math.max(...boxes.map((b) => b.g.y + b.h)) + 4 };
+}
+
+/** Places every graph on the page in reading order, left to right, top to bottom. */
+export function arrange(page: LayoutPage, sources: Map<string, PlacedSource>): LayoutPage {
+  let out: LayoutPage = { ...page, items: page.items.filter((i) => i.kind !== "graph") };
+  for (const it of page.items) {
+    if (it.kind !== "graph") continue;
+    const w = (sources.get(it.graphId)?.width ?? 100) * it.scale;
+    const at = nextSlot(out, sources, w);
+    out = { ...out, items: [...out.items, { ...it, x: round1(at.x), y: round1(at.y) }] };
+  }
+  return out;
+}
+
+export function LayoutView(p: Props) {
+  const { page, sources } = p;
+  const k = 1.6 * p.zoom;
+  const wrap = useRef<HTMLDivElement>(null);
+  const rendered = useMemo(() => renderPage(page, sources), [page, sources]);
+  const boundsOf = new Map(rendered.bounds.map((b) => [b.id, b.bounds]));
+  const [marquee, setMarquee] = useState<Rect | null>(null);
+  const [pop, setPop] = useState<{ id: string; at: Pt } | null>(null);
+  const [addGraph, setAddGraph] = useState("");
+  const anns = page.items.filter((i): i is Annotation => i.kind !== "graph");
+
+  const toPt = (e: { clientX: number; clientY: number }) => {
+    const r = wrap.current!.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
+  };
+  const moveItems = (ids: string[], dx: number, dy: number, key = "move") =>
+    p.update(
+      (pg) => ({
+        ...pg,
+        items: pg.items.map((i) =>
+          !ids.includes(i.id)
+            ? i
+            : i.kind === "graph"
+              ? { ...i, x: round1(i.x + dx), y: round1(i.y + dy) }
+              : { ...i, x: round1(i.x + dx), y: round1(i.y + dy), ...(i.x2 !== undefined ? { x2: round1(i.x2 + dx), y2: round1((i.y2 ?? i.y) + dy) } : {}) },
+        ),
+      }),
+      key,
+    );
+  const add = (item: LayoutItem) => {
+    p.update((pg) => ({ ...pg, items: [...pg.items, item] }));
+    p.setSelected([item.id]);
+  };
+  const select = (id: string, additive: boolean) => p.setSelected(additive ? (p.selected.includes(id) ? p.selected.filter((x) => x !== id) : [...p.selected, id]) : [id]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        p.setSelected(page.items.map((i) => i.id));
+      } else if (e.key === "Escape") p.setSelected([]);
+      else if ((e.key === "Delete" || e.key === "Backspace") && p.selected.length) {
+        e.preventDefault();
+        p.update((pg) => ({ ...pg, items: pg.items.filter((i) => !p.selected.includes(i.id)) }));
+        p.setSelected([]);
+      } else if (e.key.startsWith("Arrow") && p.selected.length) {
+        e.preventDefault();
+        const d = e.shiftKey ? 10 : 1;
+        const [dx, dy] = e.key === "ArrowLeft" ? [-d, 0] : e.key === "ArrowRight" ? [d, 0] : e.key === "ArrowUp" ? [0, -d] : [0, d];
+        moveItems(p.selected, dx, dy, "nudge");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // Dragging on empty page space draws a selection rectangle.
+  const onBackgroundDown = (e: React.PointerEvent) => {
+    if (e.target !== e.currentTarget) return;
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const before = additive ? p.selected : [];
+    if (!additive) p.setSelected([]);
+    startDrag(
+      e,
+      toPt,
+      (pt, s) => {
+        const r = { x: Math.min(pt.x, s.x), y: Math.min(pt.y, s.y), w: Math.abs(pt.x - s.x), h: Math.abs(pt.y - s.y) };
+        setMarquee(r);
+        const hit = rendered.bounds.filter((b) => intersects(r, b.bounds)).map((b) => b.id);
+        p.setSelected([...new Set([...before, ...hit])]);
+      },
+      () => setMarquee(null),
+    );
+  };
+
+  const placeGraph = (graphId: string) => {
+    const src = sources.get(graphId);
+    if (!src) return;
+    const fit = Math.min(1, (page.width - 16) / src.width);
+    const at = nextSlot(page, sources, src.width * fit);
+    add({ id: uid("i"), kind: "graph", graphId, x: round1(at.x), y: round1(at.y), scale: Number(fit.toFixed(3)) });
+  };
+  const sizeName = PAGE_SIZES.find((s) => Math.abs(s.width - page.width) < 1 && Math.abs(s.height - page.height) < 1)?.name ?? "";
+  const popItem = pop ? anns.find((a) => a.id === pop.id) : undefined;
+
+  return (
+    <div className="layout-view">
+      <div className="layout-tools" role="toolbar" aria-label="Layout tools">
+        <select value={addGraph} onChange={(e) => (placeGraph(e.target.value), setAddGraph(""))} aria-label="Add a graph">
+          <option value="">+ Add graph…</option>
+          {p.graphs.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select>
+        <button onClick={() => add(makeAnnotation("text", uid("a"), { x: page.width / 2, y: 20 + (anns.length % 6) * 14 }, 8))}>+ Text</button>
+        <button onClick={() => add(makeAnnotation("arrow", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Arrow</button>
+        <button onClick={() => add(makeAnnotation("line", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Line</button>
+        <button onClick={() => p.update((pg) => arrange(pg, sources))} title="Line the graphs up in rows">Arrange</button>
+        <span className="sep" />
+        <select value={sizeName} onChange={(e) => {
+          const s = PAGE_SIZES.find((x) => x.name === e.target.value);
+          if (s) p.update((pg) => ({ ...pg, width: s.width, height: s.height }));
+        }} aria-label="Page size">
+          <option value="">Custom size</option>
+          {PAGE_SIZES.map((s) => (
+            <option key={s.name} value={s.name}>{s.name}</option>
+          ))}
+        </select>
+        <MmInput label="Page width (mm)" value={page.width} onChange={(v) => p.update((pg) => ({ ...pg, width: v }))} />
+        ×
+        <MmInput label="Page height (mm)" value={page.height} onChange={(v) => p.update((pg) => ({ ...pg, height: v }))} />
+        mm
+        <span className="sep" />
+        <button onClick={p.onCopy} title="Copy the selection, or the whole page if nothing is selected, as vectors (Ctrl/⌘+C)">{p.selected.length ? `Copy ${p.selected.length} selected` : "Copy page"}</button>
+      </div>
+      <div className="page-stage">
+        <div ref={wrap} className="page-paper" style={{ width: page.width * k, height: page.height * k }}>
+          <div className="graph-svg" dangerouslySetInnerHTML={{ __html: rendered.svg.replace(/width="[\d.]+pt" height="[\d.]+pt"/, `width="${page.width * k}" height="${page.height * k}"`) }} />
+          <div className="graph-overlay" onPointerDown={onBackgroundDown}>
+            {page.items.map((it) => {
+              if (it.kind !== "graph") return null;
+              const b = boundsOf.get(it.id);
+              if (!b) return null;
+              const on = p.selected.includes(it.id);
+              return (
+                <div key={it.id}>
+                  <div
+                    className={`item-hit ${on ? "on" : ""}`}
+                    data-item-hit={it.id}
+                    title="Drag to move. Double-click to edit this graph."
+                    style={{ left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k }}
+                    onPointerDown={(e) => {
+                      const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+                      if (!on || additive) select(it.id, additive);
+                      const ids = on && !additive ? p.selected : [it.id];
+                      let last = { x: 0, y: 0 };
+                      startDrag(e, toPt, (pt, s) => {
+                        const dx = round1(pt.x - s.x);
+                        const dy = round1(pt.y - s.y);
+                        moveItems(ids, dx - last.x, dy - last.y);
+                        last = { x: dx, y: dy };
+                      });
+                    }}
+                    onDoubleClick={() => p.onOpenGraph(it.graphId)}
+                  />
+                  {on && (
+                    <div
+                      className="item-corner"
+                      title="Drag to resize this graph"
+                      style={{ left: (b.x + b.w) * k - 6, top: (b.y + b.h) * k - 6 }}
+                      onPointerDown={(e) => {
+                        const w0 = sources.get(it.graphId)?.width ?? 100;
+                        startDrag(e, toPt, (pt) => {
+                          const sc = Math.max(0.2, Math.min(4, (pt.x - it.x) / w0));
+                          p.update((pg) => ({ ...pg, items: pg.items.map((i) => (i.id === it.id && i.kind === "graph" ? { ...i, scale: Number(sc.toFixed(3)) } : i)) }), `scale-${it.id}`);
+                        });
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+            <AnnotationHandles
+              annotations={anns}
+              bounds={rendered.bounds.filter((b) => anns.some((a) => a.id === b.id))}
+              k={k}
+              selected={p.selected}
+              toPt={toPt}
+              onSelect={select}
+              onMove={(ids, dx, dy) => moveItems(ids, dx, dy)}
+              onChange={(id, patch, c) => p.update((pg) => ({ ...pg, items: pg.items.map((i) => (i.id === id ? ({ ...i, ...patch } as LayoutItem) : i)) }), c)}
+              onOpen={(id, at) => setPop({ id, at })}
+            />
+            <div
+              className="page-corner"
+              title="Drag to resize the page"
+              style={{ left: page.width * k - 6, top: page.height * k - 6 }}
+              onPointerDown={(e) =>
+                startDrag(e, toPt, (pt) => p.update((pg) => ({ ...pg, width: Math.max(72, Math.round(pt.x)), height: Math.max(72, Math.round(pt.y)) }), "page-size"))
+              }
+            />
+            {marquee && <div className="marquee" style={{ left: marquee.x * k, top: marquee.y * k, width: marquee.w * k, height: marquee.h * k }} />}
+          </div>
+        </div>
+        <p className="graph-caption">
+          Drag on empty space to draw a selection rectangle, then press Ctrl/⌘+C to copy the selection as vectors. Drag items to move them, the blue corner to resize a graph, and the grey corner to resize the page. Double-click a graph to edit it.
+        </p>
+      </div>
+      {pop && popItem && (
+        <Popover at={pop.at} title={popItem.kind === "text" ? "Text box" : "Arrow or line"} onClose={() => setPop(null)}>
+          <AnnotationOptions
+            a={popItem}
+            onChange={(patch, c) => p.update((pg) => ({ ...pg, items: pg.items.map((i) => (i.id === pop.id ? ({ ...i, ...patch } as LayoutItem) : i)) }), c)}
+            onDelete={() => {
+              p.update((pg) => ({ ...pg, items: pg.items.filter((i) => i.id !== pop.id) }));
+              setPop(null);
+            }}
+          />
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+function MmInput(props: { label: string; value: number; onChange: (pt: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      className="mm"
+      aria-label={props.label}
+      title={props.label}
+      inputMode="decimal"
+      value={draft ?? String(Math.round(props.value / MM))}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        const v = Number(draft);
+        if (draft !== null && Number.isFinite(v) && v >= 25 && v <= 1000) props.onChange(Math.round(v * MM));
+        setDraft(null);
+      }}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}

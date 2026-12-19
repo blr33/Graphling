@@ -122,6 +122,102 @@ try {
   check((await page.locator('.graph-svg [data-role="fit"]').count()) === 2, "degrader example (Cell style) shows two fitted curves");
   await page.click(".navigator li:has(input[value^='Degradation:'])");
   await page.screenshot({ path: `${out}/8-fit-results.png` });
+  // Tabs and naming.
+  check((await page.locator(".tabs button").allInnerTexts()).join(",") === "Data,Graph,Analysis,Layout", "top tabs read Data, Graph, Analysis, Layout");
+  check((await page.locator(".navigator h4").allInnerTexts()).some((t) => /^analysis$/i.test(t)), "navigator says Analysis, not Results");
+
+  // Double-click the Y axis: options card with scale, ticks and reference lines.
+  await page.click(".navigator li:has(input[value='Degradation']) >> nth=1");
+  await page.waitForSelector('.graph-svg [data-role="fit"]');
+  const yTicks = async () => page.locator('.graph-svg [data-role="yaxis"] text').count();
+  const t0 = await yTicks();
+  await page.locator(".axis-grab.y").dblclick({ position: { x: 6, y: 6 } });
+  await page.waitForSelector(".popover");
+  check((await page.locator(".popover-head").innerText()).includes("Y axis"), "double-clicking the Y axis opens its options");
+  const tickField = page.locator(".popover label:has-text('Major tick interval') input");
+  await tickField.fill("10");
+  await tickField.press("Enter");
+  check((await yTicks()) > t0, `typing a tick interval adds ticks (${t0} → ${await yTicks()})`);
+  await page.click(".popover button:has-text('+ Add line')");
+  check((await page.locator('.graph-svg [data-role="refline"]').count()) === 1, "Add line draws a reference line");
+  await page.selectOption(".popover .ref-line-row select", "dotted");
+  check(((await page.locator('.graph-svg [data-role="refline"]').getAttribute("stroke-dasharray")) ?? "").length > 0, "reference line can be dotted");
+  await page.mouse.click(1000, 820);
+  check((await page.locator(".popover").count()) === 0, "clicking elsewhere closes the options card");
+  const refY = async () => Number(await page.locator('.graph-svg [data-role="refline"]').getAttribute("y1"));
+  const r0 = await refY();
+  const rb = await page.locator(".ref-grab.y").boundingBox();
+  await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2 + 40, { steps: 6 });
+  await page.mouse.up();
+  check((await refY()) > r0 + 5, "dragging a reference line moves it");
+
+  // Text boxes and arrows on the graph.
+  await page.click(".draw-tools button:has-text('+ Text')");
+  await page.click(".draw-tools button:has-text('+ Arrow')");
+  check((await page.locator('.graph-svg text[data-role="annotation"]').count()) === 1 && (await page.locator('.graph-svg path[data-role="annotation"]').count()) === 1, "a text box and an arrow (with a filled head) are added");
+  const tx = async () => Number(await page.locator('.graph-svg text[data-role="annotation"]').getAttribute("x"));
+  const x0 = await tx();
+  const hit = await page.locator(".ann-hit").first().boundingBox();
+  await page.mouse.move(hit.x + hit.width / 2, hit.y + hit.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hit.x + hit.width / 2 + 60, hit.y + hit.height / 2 + 20, { steps: 6 });
+  await page.mouse.up();
+  check((await tx()) > x0 + 10, "dragging a text box moves it");
+  await page.locator(".ann-hit").first().dblclick();
+  await page.locator(".popover textarea").fill("DC50 = 8 nM");
+  check((await page.locator('.graph-svg text[data-role="annotation"]').innerHTML()) === "DC50 = 8 nM", "double-clicking a text box edits it");
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: `${out}/9-annotated.png` });
+
+  // Column graph: label angle from the X axis options.
+  await page.click(".navigator li:has(input[value='Target engagement']) >> nth=1");
+  await page.locator(".axis-grab.xcat").dblclick();
+  await page.click(".popover .seg button:has-text('90°')");
+  check((await page.locator('.graph-svg [data-role="xaxis"] text[transform*="rotate(-90"]').count()) === 5, "X labels can be set to 90°");
+  await page.keyboard.press("Escape");
+
+  // Layout tab: a page with every graph, rectangle selection, copy as vectors.
+  await page.click(".tabs button:has-text('Layout')");
+  await page.waitForSelector(".page-paper");
+  const nGraphs = await page.locator(".navigator li:has(.nav-icon:has-text('◫'))").count();
+  check((await page.locator(".item-hit").count()) === nGraphs, `new layout holds all ${nGraphs} graphs`);
+  await page.fill("input[aria-label='Page width (mm)']", "120");
+  await page.press("input[aria-label='Page width (mm)']", "Enter");
+  const pw = (await page.locator(".page-paper").boundingBox()).width;
+  check(Math.abs(pw - 120 * 2.835 * 1.6) < 3, `typing a page width resizes the page (${pw.toFixed(0)} px)`);
+  await page.fill("input[aria-label='Page width (mm)']", "183");
+  await page.press("input[aria-label='Page width (mm)']", "Enter");
+  await page.click(".layout-tools button:has-text('Arrange')");
+  await page.click(".layout-tools button:has-text('+ Text')");
+  const pc = await page.locator(".page-corner").boundingBox();
+  const h0 = (await page.locator(".page-paper").boundingBox()).height;
+  await page.mouse.move(pc.x + 6, pc.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(pc.x + 6, pc.y + 66, { steps: 5 });
+  await page.mouse.up();
+  check((await page.locator(".page-paper").boundingBox()).height > h0 + 40, "dragging the page corner resizes the page");
+  // Rectangle-select the first row.
+  const paper = await page.locator(".page-paper").boundingBox();
+  const first = await page.locator(".item-hit").first().boundingBox();
+  await page.mouse.move(paper.x + 2, paper.y + paper.height - 3);
+  await page.mouse.down();
+  await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2, { steps: 8 });
+  await page.screenshot({ path: `${out}/10-marquee.png` });
+  await page.mouse.up();
+  const nSel = await page.locator(".item-hit.on").count();
+  check(nSel >= 1, `dragging a rectangle selected ${nSel} graph(s)`);
+  await page.keyboard.press("Control+c");
+  await page.waitForSelector(".toast:has-text('Copied')");
+  const lclip = await page.evaluate(() => navigator.clipboard.readText());
+  check(lclip.startsWith("<svg") && (lclip.match(/data-role="layout-graph"/g) ?? []).length === nSel, "Ctrl+C copies just the selected graphs as SVG");
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: `${out}/11-layout.png` });
+  const [ldl] = await Promise.all([page.waitForEvent("download"), page.click(".export-group button:has-text('PDF')")]);
+  await ldl.saveAs(`${out}/layout.pdf`);
+  const lpdf = readFileSync(`${out}/layout.pdf`).toString("latin1");
+  check(lpdf.startsWith("%PDF") && !/\/Subtype\s*\/Image/.test(lpdf), "layout PDF export is vector");
   check(errors.length === 0, `no errors in the page console${errors.length ? ": " + errors.join(" | ") : ""}`);
 } finally {
   await browser.close();

@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { renderGraph, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
+import { renderGraph, seriesColor, uid, type Annotation, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
+import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
+import { round1, startDrag } from "./drag";
+import { AnnotationOptions, AxisOptions, GroupOptions, Popover, TitleOptions } from "./ObjectOptions";
+
+type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string });
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -25,7 +30,15 @@ export function GraphView(p: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [pop, setPop] = useState<Pop | null>(null);
+  const [selAnn, setSelAnn] = useState<string[]>([]);
   const allIds = layout.groups.map((g) => g.seriesId);
+  const anns = spec.annotations ?? [];
+  const setAnns = (fn: (a: Annotation[]) => Annotation[], c?: string) => p.update((g) => ({ ...g, annotations: fn(g.annotations ?? []) }), c);
+  useEffect(() => {
+    setPop(null);
+    setSelAnn([]);
+  }, [spec.id]);
 
   // Keyboard: Ctrl/Cmd+A selects every group; Escape clears.
   useEffect(() => {
@@ -35,11 +48,18 @@ export function GraphView(p: Props) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
         e.preventDefault();
         p.setSelected(allIds);
-      } else if (e.key === "Escape") p.setSelected([]);
+      } else if (e.key === "Escape") {
+        p.setSelected([]);
+        setSelAnn([]);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selAnn.length) {
+        e.preventDefault();
+        setAnns((a) => a.filter((x) => !selAnn.includes(x.id)));
+        setSelAnn([]);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [allIds.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [allIds.join("|"), selAnn.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toPt = (e: { clientX: number; clientY: number }) => {
     const r = wrap.current!.getBoundingClientRect();
@@ -49,6 +69,7 @@ export function GraphView(p: Props) {
   const onClick = (e: React.MouseEvent) => {
     const el = (e.target as Element).closest("[data-series]");
     const id = el?.getAttribute("data-series");
+    setSelAnn([]);
     if (!id) {
       p.setSelected([]);
       return;
@@ -57,8 +78,29 @@ export function GraphView(p: Props) {
     else p.setSelected([id]);
   };
 
+  // Double-click any object to open its options.
   const onDoubleClick = (e: React.MouseEvent) => {
-    if ((e.target as Element).closest("[data-series]")) p.setSelected(allIds);
+    const id = (e.target as Element).closest("[data-series]")?.getAttribute("data-series");
+    if (id) {
+      p.setSelected([id]);
+      setPop({ kind: "group", id, at: { x: e.clientX, y: e.clientY } });
+    }
+  };
+  const openAxis = (axis: "x" | "y") => (e: React.MouseEvent) => (e.stopPropagation(), setPop({ kind: "axis", axis, at: { x: e.clientX, y: e.clientY } }));
+
+  const addAnnotation = (kind: Annotation["kind"]) => {
+    const a = makeAnnotation(kind, uid("a"), { x: plot.x + plot.w / 2, y: plot.y + plot.h * 0.15 + (anns.length % 6) * spec.fontSize * 1.8 }, spec.fontSize);
+    setAnns((list) => [...list, a]);
+    setSelAnn([a.id]);
+    p.setSelected([]);
+  };
+
+  /** Data value at a position along an axis, rounded to 3 significant figures. */
+  const valueAt = (axis: "x" | "y", pos: number) => {
+    const ax = axis === "y" ? layout.yAxis : layout.xAxis!;
+    const t = axis === "y" ? (plot.y + plot.h - pos) / plot.h : (pos - plot.x) / plot.w;
+    const v = ax.log ? Math.pow(10, Math.log10(ax.min) + t * (Math.log10(ax.max) - Math.log10(ax.min))) : ax.min + t * (ax.max - ax.min);
+    return Number(v.toPrecision(3));
   };
 
   /** Starts a drag on a handle; `apply` receives the pointer position in points. */
@@ -81,6 +123,7 @@ export function GraphView(p: Props) {
   };
 
   const plot = layout.plot;
+  const groupName = (id: string) => (table.kind === "column" ? table.columns.find((c) => c.id === id)?.name : table.datasets.find((d) => d.id === id)?.name) ?? "";
   const columnGraph = table.kind === "column";
   const showHandles = hover || dragging !== null;
 
@@ -133,7 +176,13 @@ export function GraphView(p: Props) {
   };
 
   return (
-    <div className="graph-stage" onClick={(e) => e.target === e.currentTarget && p.setSelected([])}>
+    <div className="graph-stage" onClick={(e) => e.target === e.currentTarget && (p.setSelected([]), setSelAnn([]))}>
+      <div className="draw-tools" role="toolbar" aria-label="Add to graph">
+        <button onClick={() => addAnnotation("text")} title="Add a text box you can drag anywhere">+ Text</button>
+        <button onClick={() => addAnnotation("arrow")} title="Add an arrow; drag its ends to aim it">+ Arrow</button>
+        <button onClick={() => addAnnotation("line")} title="Add a line; drag its ends to place it">+ Line</button>
+        {!spec.title && <button onClick={() => p.update((g) => ({ ...g, title: g.name }))} title="Add a title you can drag">+ Title</button>}
+      </div>
       <div
         ref={wrap}
         className={`graph-paper ${dragging ? "is-dragging" : ""}`}
@@ -148,9 +197,12 @@ export function GraphView(p: Props) {
             .map((g) => (
               <div key={g.seriesId} className="sel-box" style={{ left: (g.bounds.x - 3) * k, top: (g.bounds.y - 3) * k, width: (g.bounds.w + 6) * k, height: (g.bounds.h + 6) * k }} />
             ))}
-          <div className="axis-grab y" title="Drag to rescale the Y axis" style={{ left: layout.yAxis.region.x * k, top: plot.y * k, width: (plot.x - layout.yAxis.region.x + 4) * k, height: plot.h * k }} onPointerDown={yAxisDrag} />
+          <div className="axis-grab y" title="Drag to rescale the Y axis. Double-click for options." style={{ left: layout.yAxis.region.x * k, top: plot.y * k, width: (plot.x - layout.yAxis.region.x + 4) * k, height: plot.h * k }} onPointerDown={yAxisDrag} onDoubleClick={openAxis("y")} />
           {layout.xAxis && (
-            <div className="axis-grab x" title="Drag to rescale the X axis" style={{ left: plot.x * k, top: (plot.y + plot.h - 4) * k, width: plot.w * k, height: 26 * k }} onPointerDown={xAxisDrag} />
+            <div className="axis-grab x" title="Drag to rescale the X axis. Double-click for options." style={{ left: plot.x * k, top: (plot.y + plot.h - 4) * k, width: plot.w * k, height: 26 * k }} onPointerDown={xAxisDrag} onDoubleClick={openAxis("x")} />
+          )}
+          {!layout.xAxis && (
+            <div className="axis-grab xcat" title="Double-click for X axis options" style={{ left: plot.x * k, top: (plot.y + plot.h + 1) * k, width: plot.w * k, height: (layout.height - plot.y - plot.h - 2) * k }} onDoubleClick={openAxis("x")} />
           )}
           {columnGraph &&
             showHandles &&
@@ -163,6 +215,54 @@ export function GraphView(p: Props) {
                 onPointerDown={barDrag(g.cx)}
               />
             ))}
+          {layout.refLines.map((r) => (
+            <div
+              key={r.id}
+              className={`ref-grab ${r.axis}`}
+              title="Drag to move this line. Double-click for axis options."
+              style={r.axis === "y" ? { left: plot.x * k, top: r.pos * k - 4, width: plot.w * k, height: 8 } : { left: r.pos * k - 4, top: plot.y * k, width: 8, height: plot.h * k }}
+              onPointerDown={(e) => {
+                setDragging("ref");
+                startDrag(
+                  e,
+                  toPt,
+                  (pt) => {
+                    const v = valueAt(r.axis, r.axis === "y" ? pt.y : pt.x);
+                    const key = r.axis === "y" ? "yAxis" : "xAxis";
+                    p.update((g) => ({ ...g, [key]: { ...g[key], refLines: (g[key].refLines ?? []).map((x) => (x.id === r.id ? { ...x, value: v } : x)) } }), `ref-${r.id}`);
+                  },
+                  () => setDragging(null),
+                );
+              }}
+              onDoubleClick={openAxis(r.axis)}
+            />
+          ))}
+          {layout.title && (
+            <div
+              className="title-grab"
+              title="Drag to move the title. Double-click to edit."
+              style={{ left: (layout.title.x - 2) * k, top: (layout.title.y - 2) * k, width: (layout.title.w + 4) * k, height: (layout.title.h + 4) * k }}
+              onPointerDown={(e) => {
+                const o = spec.titleOffset ?? { dx: 0, dy: 0 };
+                startDrag(e, toPt, (pt, s0) => p.update((g) => ({ ...g, titleOffset: { dx: round1(o.dx + pt.x - s0.x), dy: round1(o.dy + pt.y - s0.y) } }), "title-move"));
+              }}
+              onDoubleClick={(e) => (e.stopPropagation(), setPop({ kind: "title", at: { x: e.clientX, y: e.clientY } }))}
+            />
+          )}
+          <AnnotationHandles
+            annotations={anns}
+            bounds={layout.annotations}
+            k={k}
+            selected={selAnn}
+            toPt={toPt}
+            onSelect={(id, add) => {
+              p.setSelected([]);
+              setSelAnn((cur) => (add ? (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]) : [id]));
+            }}
+            onMove={(ids, dx, dy) => setAnns((list) => list.map((a) => (ids.includes(a.id) ? { ...a, x: round1(a.x + dx), y: round1(a.y + dy), ...(a.x2 !== undefined ? { x2: round1(a.x2 + dx), y2: round1((a.y2 ?? a.y) + dy) } : {}) } : a)), "ann-move")}
+            onChange={(id, patch, c) => setAnns((list) => list.map((a) => (a.id === id ? { ...a, ...patch } : a)), c)}
+            onOpen={(id, at) => setPop({ kind: "ann", id, at })}
+          />
           {showHandles && (
             <div className="corner-handle" title="Drag to resize the graph" style={{ left: (plot.x + plot.w) * k - 6, top: (plot.y + plot.h) * k - 6 }} onPointerDown={cornerDrag()} />
           )}
@@ -173,8 +273,32 @@ export function GraphView(p: Props) {
         {dragging === "corner" && `Plot area ${(spec.plotWidth / 2.835).toFixed(0)} × ${(spec.plotHeight / 2.835).toFixed(0)} mm`}
         {dragging === "yaxis" && `Y axis ${layout.yAxis.min} to ${spec.yAxis.max}`}
         {dragging === "xaxis" && `X axis ${layout.xAxis?.min} to ${spec.xAxis.max}`}
-        {!dragging && "Click a group to select it, Shift-click to add more, double-click or Ctrl/⌘+A to select all. Drag bar edges, the axes or the corner."}
+        {dragging === "ref" && "Moving reference line"}
+        {!dragging && "Click a group to select it; Shift-click adds more; Ctrl/⌘+A selects all. Double-click an axis, group, title or text for its options. Drag bar edges, axes, lines or the corner."}
       </div>
+      {pop && (
+        <Popover
+          at={pop.at}
+          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : anns.find((a) => a.id === pop.id)?.kind === "text" ? "Text box" : "Arrow or line"}
+          onClose={() => setPop(null)}
+        >
+          {pop.kind === "axis" && <AxisOptions spec={spec} table={table} axis={pop.axis} update={p.update} />}
+          {pop.kind === "title" && <TitleOptions spec={spec} update={p.update} />}
+          {pop.kind === "group" && (
+            <GroupOptions spec={spec} ids={allIds} names={allIds.map(groupName)} id={pop.id} color={seriesColor(spec.palette, Math.max(0, allIds.indexOf(pop.id)), allIds.length, spec.series[pop.id]?.color)} update={p.update} />
+          )}
+          {pop.kind === "ann" && anns.find((a) => a.id === pop.id) && (
+            <AnnotationOptions
+              a={anns.find((a) => a.id === pop.id)!}
+              onChange={(patch, c) => setAnns((list) => list.map((a) => (a.id === pop.id ? { ...a, ...patch } : a)), c)}
+              onDelete={() => {
+                setAnns((list) => list.filter((a) => a.id !== pop.id));
+                setPop(null);
+              }}
+            />
+          )}
+        </Popover>
+      )}
     </div>
   );
 }

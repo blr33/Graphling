@@ -1,0 +1,231 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { uid, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type SeriesFormat } from "@graphling/plot";
+import { NumField } from "./FormatPanel";
+
+type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
+
+/**
+ * A small floating options card that opens where the user double-clicked.
+ * It does not block the rest of the window: changes apply as you type, and
+ * clicking elsewhere or pressing Escape closes it.
+ */
+export function Popover(props: { at: { x: number; y: number }; title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
+    const onDown = (e: PointerEvent) => ref.current && !ref.current.contains(e.target as Node) && props.onClose();
+    window.addEventListener("keydown", onKey);
+    // Delay so the double-click that opened the card does not close it.
+    const t = setTimeout(() => window.addEventListener("pointerdown", onDown), 0);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [props.onClose]); // eslint-disable-line react-hooks/exhaustive-deps
+  const w = 300;
+  const left = Math.max(8, Math.min(props.at.x + 12, window.innerWidth - w - 8));
+  const top = Math.max(8, Math.min(props.at.y - 20, window.innerHeight - 460));
+  return (
+    <div ref={ref} className="popover" role="dialog" aria-label={props.title} style={{ left, top, width: w }}>
+      <div className="popover-head">
+        <strong>{props.title}</strong>
+        <button className="icon" onClick={props.onClose} aria-label="Close">×</button>
+      </div>
+      <div className="popover-body">{props.children}</div>
+    </div>
+  );
+}
+
+const DASHES: [LineDash, string][] = [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]];
+
+/** Axis options, as in Prism's Format Axes dialog: scale, range, ticks and reference lines. */
+export function AxisOptions(props: { spec: GraphSpec; table: DataTable; axis: "x" | "y"; update: GraphUpdate }) {
+  const { spec, axis, update } = props;
+  const key = axis === "y" ? "yAxis" : "xAxis";
+  const ax: AxisSpec = spec[key];
+  const set = (patch: Partial<AxisSpec>, c?: string) => update((g) => ({ ...g, [key]: { ...g[key], ...patch } }), c);
+  const categorical = axis === "x" && props.table.kind === "column";
+  const refs = ax.refLines ?? [];
+  const setRef = (id: string, patch: Partial<RefLine>, c?: string) => set({ refLines: refs.map((r) => (r.id === id ? { ...r, ...patch } : r)) }, c);
+  return (
+    <>
+      <label className="field wide">
+        <span>Title</span>
+        <input value={ax.title} placeholder={axis === "x" && props.table.kind === "xy" ? props.table.xTitle : ""} onChange={(e) => set({ title: e.target.value }, `${axis}title`)} />
+      </label>
+      {!categorical && (
+        <>
+          <div className="seg small" role="group" aria-label="Scale">
+            {(["linear", "log10"] as const).map((s) => (
+              <button key={s} className={ax.scale === s ? "on" : ""} onClick={() => set({ scale: s, min: null, max: null, tickInterval: null })}>
+                {s === "linear" ? "Linear" : "Log 10"}
+              </button>
+            ))}
+          </div>
+          <div className="pair">
+            <NumField label="Minimum" value={ax.min} onChange={(v) => set({ min: v })} />
+            <NumField label="Maximum" value={ax.max} onChange={(v) => set({ max: v })} />
+          </div>
+          {ax.scale === "linear" && <NumField label="Major tick interval" value={ax.tickInterval ?? null} onChange={(v) => set({ tickInterval: v && v > 0 ? v : null })} />}
+        </>
+      )}
+      <div className="pair">
+        <NumField label="Tick length (pt)" value={ax.tickLength ?? null} placeholder="Style default" onChange={(v) => set({ tickLength: v === null ? null : Math.max(0, Math.min(20, v)) })} />
+        <NumField label="Tick label size (pt)" value={ax.tickLabelSize ?? null} placeholder="Style default" onChange={(v) => set({ tickLabelSize: v === null ? null : Math.max(4, Math.min(36, v)) })} />
+      </div>
+      {categorical && (
+        <label className="field wide">
+          <span>Group label angle</span>
+          <div className="seg small" role="group" aria-label="Label angle">
+            {(["auto", 0, 45, 90] as const).map((a) => (
+              <button key={a} className={(ax.labelAngle ?? "auto") === a ? "on" : ""} onClick={() => set({ labelAngle: a })}>
+                {a === "auto" ? "Auto" : a === 0 ? "Flat" : `${a}°`}
+              </button>
+            ))}
+          </div>
+        </label>
+      )}
+      {(ax.min !== null || ax.max !== null || ax.tickInterval) && (
+        <button className="link" onClick={() => set({ min: null, max: null, tickInterval: null })}>Reset to automatic range and ticks</button>
+      )}
+      {!categorical && (
+        <div className="ref-lines">
+          <h4>Reference lines</h4>
+          {refs.map((r) => (
+            <div key={r.id} className="ref-line-row">
+              <NumField label="At" value={r.value} onChange={(v) => v !== null && setRef(r.id, { value: v })} placeholder="" />
+              <label className="field">
+                <span>Line</span>
+                <select value={r.dash} onChange={(e) => setRef(r.id, { dash: e.target.value as LineDash })}>
+                  {DASHES.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
+                </select>
+              </label>
+              <label className="field narrow">
+                <span>Color</span>
+                <input type="color" value={r.color} onChange={(e) => setRef(r.id, { color: e.target.value }, `ref-${r.id}-color`)} />
+              </label>
+              <NumField label="Width" value={r.width} onChange={(v) => v && setRef(r.id, { width: Math.max(0.1, Math.min(6, v)) })} placeholder="" />
+              <button className="icon" title="Remove this line" onClick={() => set({ refLines: refs.filter((x) => x.id !== r.id) })}>×</button>
+              <label className="field wide label-in">
+                <input value={r.label ?? ""} placeholder="Label (optional)" onChange={(e) => setRef(r.id, { label: e.target.value }, `ref-${r.id}-label`)} />
+              </label>
+            </div>
+          ))}
+          <button
+            onClick={() => {
+              const v = refDefault(spec, axis);
+              set({ refLines: [...refs, { id: uid("r"), value: v, dash: "dashed", color: "#000000", width: 0.5 }] });
+            }}
+          >
+            + Add line
+          </button>
+          <p className="note">Drag a line on the graph to move it.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A sensible first value for a new reference line: the middle of the visible range. */
+function refDefault(spec: GraphSpec, axis: "x" | "y") {
+  const ax = axis === "y" ? spec.yAxis : spec.xAxis;
+  if (ax.min !== null && ax.max !== null) return Number(((ax.min + ax.max) / 2).toPrecision(3));
+  return axis === "y" ? (ax.scale === "log10" ? 1 : 50) : 0;
+}
+
+export function AnnotationOptions(props: { a: Annotation; onChange: (patch: Partial<Annotation>, coalesce?: string) => void; onDelete: () => void }) {
+  const { a, onChange } = props;
+  return (
+    <>
+      {a.kind === "text" ? (
+        <>
+          <label className="field wide">
+            <span>Text</span>
+            <textarea rows={2} value={a.text ?? ""} autoFocus onChange={(e) => onChange({ text: e.target.value }, `${a.id}-text`)} />
+          </label>
+          <div className="pair">
+            <NumField label="Size (pt)" value={a.fontSize ?? 7} onChange={(v) => v && onChange({ fontSize: Math.max(4, Math.min(72, v)) })} placeholder="" />
+            <label className="field narrow">
+              <span>Color</span>
+              <input type="color" value={a.color} onChange={(e) => onChange({ color: e.target.value }, `${a.id}-color`)} />
+            </label>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={!!a.bold} onChange={(e) => onChange({ bold: e.target.checked })} /> Bold
+          </label>
+        </>
+      ) : (
+        <>
+          <div className="seg small" role="group" aria-label="Kind">
+            <button className={a.kind === "arrow" ? "on" : ""} onClick={() => onChange({ kind: "arrow" })}>Arrow</button>
+            <button className={a.kind === "line" ? "on" : ""} onClick={() => onChange({ kind: "line" })}>Line</button>
+          </div>
+          <div className="pair">
+            <label className="field">
+              <span>Style</span>
+              <select value={a.dash ?? "solid"} onChange={(e) => onChange({ dash: e.target.value as LineDash })}>
+                {DASHES.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
+              </select>
+            </label>
+            <NumField label="Width (pt)" value={a.width ?? 0.75} onChange={(v) => v && onChange({ width: Math.max(0.1, Math.min(8, v)) })} placeholder="" />
+            <label className="field narrow">
+              <span>Color</span>
+              <input type="color" value={a.color} onChange={(e) => onChange({ color: e.target.value }, `${a.id}-color`)} />
+            </label>
+          </div>
+          <p className="note">Drag either end to aim it. Hold Shift to keep it straight or at 45°.</p>
+        </>
+      )}
+      <button className="danger-link link" onClick={props.onDelete}>Delete</button>
+    </>
+  );
+}
+
+export function GroupOptions(props: { spec: GraphSpec; ids: string[]; names: string[]; id: string; color: string; update: GraphUpdate }) {
+  const { spec, id, update } = props;
+  const setFor = (targets: string[], patch: SeriesFormat, c?: string) =>
+    update((g) => {
+      const series = { ...g.series };
+      for (const t of targets) series[t] = { ...series[t], ...patch };
+      return { ...g, series };
+    }, c);
+  return (
+    <>
+      <div className="pair">
+        <label className="field narrow">
+          <span>Color</span>
+          <input type="color" value={props.color} onChange={(e) => setFor([id], { color: e.target.value }, `${id}-gcolor`)} />
+        </label>
+        <label className="field">
+          <span>Symbol</span>
+          <select value={spec.series[id]?.symbol ?? ""} onChange={(e) => setFor([id], { symbol: (e.target.value || undefined) as SeriesFormat["symbol"] })}>
+            <option value="">Default</option>
+            <option value="circle">Circle</option>
+            <option value="square">Square</option>
+            <option value="triangle">Triangle</option>
+            <option value="diamond">Diamond</option>
+          </select>
+        </label>
+      </div>
+      <button onClick={() => setFor(props.ids, { color: props.color, symbol: spec.series[id]?.symbol })}>Apply to all groups</button>
+    </>
+  );
+}
+
+export function TitleOptions(props: { spec: GraphSpec; update: GraphUpdate }) {
+  const { spec, update } = props;
+  return (
+    <>
+      <label className="field wide">
+        <span>Title</span>
+        <input value={spec.title} autoFocus onChange={(e) => update((g) => ({ ...g, title: e.target.value }), "title")} />
+      </label>
+      {spec.titleOffset && (spec.titleOffset.dx || spec.titleOffset.dy) ? (
+        <button className="link" onClick={() => update((g) => ({ ...g, titleOffset: undefined }))}>Move back to the centre</button>
+      ) : (
+        <p className="note">Drag the title on the graph to move it.</p>
+      )}
+    </>
+  );
+}

@@ -25,7 +25,7 @@ function decimalsFor(step: number): number {
   return Math.min(10, Math.ceil(-Math.log10(step) - 1e-9));
 }
 
-export function linearScale(dataMin: number, dataMax: number, fixedMin: number | null, fixedMax: number | null, includeZero: boolean): Scale {
+export function linearScale(dataMin: number, dataMax: number, fixedMin: number | null, fixedMax: number | null, includeZero: boolean, interval?: number | null): Scale {
   let lo = Number.isFinite(dataMin) ? dataMin : 0;
   let hi = Number.isFinite(dataMax) ? dataMax : 1;
   if (includeZero) {
@@ -39,7 +39,8 @@ export function linearScale(dataMin: number, dataMax: number, fixedMin: number |
   const step = niceStep((fixedMax ?? hi) - (fixedMin ?? lo));
   const min = fixedMin ?? Math.floor(lo / step + 1e-9) * step;
   const max = fixedMax ?? Math.ceil(hi / step - 1e-9) * step;
-  const tickStep = niceStep(max - min);
+  // A typed interval is used unless it would draw an unreadable number of ticks.
+  const tickStep = interval && interval > 0 && (max - min) / interval <= 200 ? interval : niceStep(max - min);
   const ticks: number[] = [];
   const first = Math.ceil(min / tickStep - 1e-9) * tickStep;
   for (let v = first; v <= max + tickStep * 1e-9; v += tickStep) ticks.push(Math.abs(v) < tickStep * 1e-9 ? 0 : v);
