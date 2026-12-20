@@ -84,6 +84,7 @@ export function App() {
   const [navMode, setNavModeRaw] = useState<"family" | "type">(() => (localStorage.getItem("graphling-nav") === "type" ? "type" : "family"));
   const setNavMode = (v: "family" | "type") => (setNavModeRaw(v), localStorage.setItem("graphling-nav", v));
   const [showFormat, setShowFormat] = useState(true);
+  const [tips, setTips] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [resume] = useState(loadAutosave);
 
@@ -597,9 +598,10 @@ export function App() {
       label: "Help",
       items: [
         { label: "Search actions…", run: () => setPalette(true), shortcut: "Mod+K" },
+        { label: "Mouse and keyboard tips…", run: () => setTips(true) },
         { label: "Assistant settings…", run: () => setAiSettings(true) },
         "sep",
-        { label: "Tips: double-click any axis, group, bar edge or title for its options", run: () => undefined, disabled: true },
+
       ],
     },
   ];
@@ -831,6 +833,24 @@ export function App() {
           }}
           onClose={() => setGallery(null)}
         />
+      )}
+      {tips && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setTips(false)}>
+          <div className="modal tips" role="dialog" aria-label="Mouse and keyboard tips">
+            <h2>Mouse and keyboard tips</h2>
+            <ul>
+              <li><b>Click</b> a group to select it; <b>Shift-click</b> adds more; <b>{keys("Mod+A")}</b> selects all groups.</li>
+              <li><b>Double-click</b> an axis, a group, the title, a text box, a bar edge or the control line for its options.</li>
+              <li><b>Drag</b> a bar's edge to resize every bar, an axis to rescale it, a reference line to move it, or the bottom-right corner to resize the graph.</li>
+              <li><b>{keys("Mod+C")}</b> copies the graph as vectors for Illustrator, PowerPoint or Keynote.</li>
+              <li><b>{keys("Mod+Z")}</b> undoes and <b>{keys("Mod+Shift+Z")}</b> redoes.</li>
+              <li><b>{keys("Mod+K")}</b> searches every action by name.</li>
+              <li>On a <b>layout page</b>: drag on empty space to draw a selection rectangle, then {keys("Mod+C")} copies just the selection. Drag items to move them, the blue corner to resize a graph, and the grey corner to resize the page. Double-click a graph to edit it.</li>
+              <li>Drop CSV files anywhere in the window to import them.</li>
+            </ul>
+            <div className="modal-actions"><button className="primary" onClick={() => setTips(false)}>Close</button></div>
+          </div>
+        </div>
       )}
       {!importing && !start && <AssistantDock ai={ai} onSettings={() => setAiSettings(true)} open={assistantOpen} setOpen={setAssistantOpen} target={assistantTarget} />}
       {aiSettings && <AiSettingsDialog settings={ai} onClose={(s) => (setAi(s), setAiSettings(false))} />}

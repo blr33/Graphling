@@ -1,5 +1,5 @@
 import { describe } from "@graphling/stats";
-import { DEFAULT_HEATMAP, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
+import { DEFAULT_HEATMAP, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
 import { linearScale, logScale, type Scale } from "./scale";
 import { PALETTES, mapColor, palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
 
@@ -44,6 +44,8 @@ export interface Layout {
   refLines: { id: string; axis: "x" | "y"; pos: number }[];
   /** Bounds of each annotation, for selection and dragging. */
   annotations: { id: string; bounds: Rect }[];
+  /** Control separator lines, for double-click handles. */
+  separators?: { x: number; y1: number; y2: number }[];
 }
 
 export interface Rendered {
@@ -58,7 +60,7 @@ class Svg {
   parts: string[] = [];
   constructor(private style: GraphStyle) {}
   line(x1: number, y1: number, x2: number, y2: number, stroke: string, width: number, extra = "") {
-    this.parts.push(`<line x1="${f2(x1)}" y1="${f2(y1)}" x2="${f2(x2)}" y2="${f2(y2)}" stroke="${esc(stroke)}" stroke-width="${f2(width)}" stroke-linecap="square"${extra}/>`);
+    this.parts.push(`<line x1="${f2(x1)}" y1="${f2(y1)}" x2="${f2(x2)}" y2="${f2(y2)}" stroke="${esc(stroke)}" stroke-width="${f2(width)}"${extra.includes("stroke-linecap=") ? "" : ' stroke-linecap="square"'}${extra}/>`);
   }
   rect(x: number, y: number, w: number, h: number, fill: string, stroke: string, width: number, extra = "") {
     this.parts.push(`<rect x="${f2(x)}" y="${f2(y)}" width="${f2(Math.max(0, w))}" height="${f2(Math.max(0, h))}" fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${f2(width)}"${extra}/>`);
@@ -285,6 +287,8 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   const bracketRows = brackets.length;
   const dataHi = hi;
   if (bracketRows && spec.yAxis.max === null && spec.yAxis.scale === "linear") hi = hi + (hi - Math.min(lo, 0)) * 0.1 * bracketRows;
+  // Room for the numbers printed above each group.
+  if (spec.valueLabels?.show && spec.yAxis.max === null && spec.yAxis.scale === "linear") hi = hi + (hi - Math.min(lo, 0)) * (spec.valueLabels.angle ? 0.15 : 0.08);
   const yScale = makeScale(spec.yAxis, lo, hi, spec.yAxis.scale === "linear" && lo >= 0);
 
   // Horizontal layout.
@@ -308,6 +312,9 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   const pal = palette(spec.palette);
   const lw = spec.lineWidth;
   const groups: Layout["groups"] = [];
+  const vl = { ...DEFAULT_VALUE_LABELS, ...spec.valueLabels };
+  vl.decimals = Math.max(0, Math.min(6, Math.round(Number(vl.decimals)) || 0));
+  if (![0, 45, 90].includes(vl.angle)) vl.angle = 0;
 
   const refs: Layout["refLines"] = [];
   drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, refs);
@@ -379,7 +386,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
       const ys = vals.map(Y);
       const offs = swarm(ys, spec.symbolSize, Math.max(half, spec.symbolSize));
       // On bars and boxes, points are white with a black outline so they show on any fill color.
-      const fill = spec.kind === "scatter" ? color : "#ffffff";
+      const fill = spec.series[c.id]?.pointColor ?? (spec.kind === "scatter" ? color : "#ffffff");
       const stroke = "#000000";
       vals.forEach((_, k) => {
         if (ys[k] < plot.y - 0.5 || ys[k] > plot.y + plot.h + 0.5) return;
@@ -393,6 +400,21 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
       drawErr(true);
       topY = Math.min(topY, clampY(s.hi));
       bottomY = Math.max(bottomY, clampY(s.lo));
+    }
+    // The group's value printed above everything drawn for it.
+    if (vl.show && s.n > 0 && spec.kind !== "heatmap") {
+      const v = spec.kind === "box" || spec.kind === "violin" ? s.d.median : s.center;
+      const size = vl.fontSize && vl.fontSize > 0 ? vl.fontSize : tickSize;
+      const label = Number.isFinite(v) ? v.toFixed(vl.decimals) : "";
+      const w = textWidth(label, size);
+      const y = Math.min(topY, clampY(v)) - size * 0.35;
+      if (vl.angle === 0) {
+        svg.text(cx, y, label, size, "middle", ` data-role="value-label"`);
+        topY = y - size * 0.9;
+      } else {
+        svg.text(cx + size * 0.3, y, label, size, "start", ` transform="rotate(-${vl.angle} ${f2(cx + size * 0.3)} ${f2(y)})" data-role="value-label"`);
+        topY = y - (vl.angle === 90 ? w : w * Math.SQRT1_2 + size * 0.5);
+      }
     }
     svg.raw(`</g>`);
     const bx = Math.min(cx - half, cx - spec.symbolSize);
@@ -425,14 +447,24 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   }
 
   // Axes.
-  // Control separator, stopping below any significance brackets.
+  // Control separator: inside the axes (from the X axis line up to the top of the plot),
+  // stopping below significance brackets unless set to run the full height.
+  const separators: NonNullable<Layout["separators"]> = [];
   if (spec.controlSeparator && table.controlId) {
     const ci = cols.findIndex((c) => c.id === table.controlId);
     if (ci >= 0) {
+      const sp = { ...DEFAULT_SEPARATOR, ...spec.separator };
+      const w = sp.width && sp.width > 0 ? Math.min(5, sp.width) : style.axisLineWidth;
+      const color = /^#[0-9a-fA-F]{3,8}$/.test(sp.color) ? sp.color : "#000000";
+      const axisY = yScale.log || yScale.min >= 0 || yScale.max <= 0 ? plot.y + plot.h : Y(0);
+      const y1 = Math.min(axisY, sp.belowBrackets ? Math.max(plot.y, sepTop) : plot.y);
       const xs: number[] = [];
       if (ci < n - 1) xs.push(plot.x + slot * (ci + 1));
       if (ci > 0) xs.push(plot.x + slot * ci);
-      for (const x of xs) svg.line(x, sepTop, x, plot.y + plot.h, "#000000", style.axisLineWidth, ` stroke-dasharray="4 3" data-role="separator"`);
+      for (const x of xs) {
+        svg.line(x, y1, x, axisY, color, w, `${dashArray(sp.dash, w)}${sp.dash === "dotted" ? "" : ` stroke-linecap="butt"`} data-role="separator"`);
+        separators.push({ x, y1, y2: axisY });
+      }
     }
   }
 
@@ -461,6 +493,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   return finish(svg, width, height, {
     ...over,
     refLines: refs,
+    separators,
     width,
     height,
     plot,

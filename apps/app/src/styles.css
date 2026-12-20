@@ -357,3 +357,8 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .grid.inspect tr.col-types th.numeric { color: #1f7a63; }
 .grid.raw td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .proposal-row.suggestions .proposal { max-width: 260px; }
+
+.sep-grab { position: absolute; cursor: pointer; pointer-events: auto; }
+.sep-grab:hover { background: rgba(34, 195, 166, 0.25); }
+.value-labels, .separator-options { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.modal.tips ul { padding-left: 18px; line-height: 1.6; }

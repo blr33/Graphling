@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { GRAPH_TYPES, GraphThumb, switchKind, typeName } from "./GraphTypes";
+import { SeparatorOptions, ValueLabelOptions } from "./ObjectOptions";
 import { DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
@@ -148,6 +149,12 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
             {props.selected.length === 0 ? "All groups" : props.selected.length === ids.length ? "All groups (selected)" : `${props.selected.length} selected: ${props.selected.map((id) => names[ids.indexOf(id)]).filter(Boolean).join(", ")}`}
           </span>
         </div>
+        {isColumn && !heat && (
+          <div className="color-row">
+            <input type="color" value={spec.series[targets[0]]?.pointColor ?? (spec.kind === "scatter" ? currentColor : "#ffffff")} onChange={(e) => setSeries({ pointColor: e.target.value }, "pcolor")} aria-label="Point colour" />
+            <span>Point colour{targets.some((t) => spec.series[t]?.pointColor) && <> · <button className="link" onClick={() => setSeries({ pointColor: undefined }, "pcolor-reset")}>default</button></>}</span>
+          </div>
+        )}
         <div className="row-buttons">
           <button onClick={() => props.setSelected(ids)}>Select all</button>
           <button onClick={() => props.setSelected([])} disabled={!props.selected.length}>Clear selection</button>
@@ -235,6 +242,8 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
             <input type="checkbox" disabled={table.kind === "column" && !table.controlId} checked={spec.controlSeparator} onChange={(e) => update((g) => ({ ...g, controlSeparator: e.target.checked }))} /> Line after the control group
           </label>
           {table.kind === "column" && !table.controlId && <p className="note">Tick “Control” above a column in the data table to enable this.</p>}
+          {spec.controlSeparator && <SeparatorOptions spec={spec} update={update} />}
+          <ValueLabelOptions spec={spec} update={update} />
         </section>
       )}
 

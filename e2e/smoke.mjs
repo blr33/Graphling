@@ -64,7 +64,7 @@ try {
   await page.click('.graph-svg [data-series] >> nth=0');
   await page.keyboard.press("Control+a");
   check((await page.locator(".sel-box").count()) === 5, "Ctrl+A selects all five groups");
-  await page.locator('.format input[type="color"]').fill("#cc3311");
+  await page.locator(".format input[aria-label='Color']").fill("#cc3311");
   const fills = await page.$$eval('.graph-svg [data-role="point"]', (els) => [...new Set(els.map((e) => e.getAttribute("fill")))]);
   check(fills.length === 1 && fills[0] === "#cc3311", "one color change recolored every group");
   await page.screenshot({ path: `${out}/3-recolored.png` });
@@ -311,7 +311,36 @@ try {
   await page.press(".width-options input >> nth=0", "Enter");
   const w80 = await page.locator('.graph-svg [data-role="bar"]').first().getAttribute("width");
   check(Math.abs(Number(w80) / Number(w40) - 2) < 0.02, `typing a bar width as a percent sets every bar (${w40} → ${w80} pt)`);
+  // ---- Value labels, point colour, separator options, tips ----
+  await page.check(".format label:has-text('Show values above') input");
+  check(await page.locator('.graph-svg [data-role="value-label"]').count() === 4, "values can be shown above each bar");
+  await page.fill(".format .value-labels input[inputmode=decimal] >> nth=0", "0");
+  await page.press(".format .value-labels input[inputmode=decimal] >> nth=0", "Enter");
+  const vtext = await page.locator('.graph-svg [data-role="value-label"]').first().textContent();
+  check(/^\d+$/.test(vtext), `the number of decimals can be set (${vtext})`);
+  await page.click(".format .value-labels button:has-text('90°')");
+  check((await page.locator('.graph-svg [data-role="value-label"]').first().getAttribute("transform"))?.includes("rotate(-90"), "value labels can be rotated");
+  await page.check(".format label:has-text('Show individual points') input");
+  await page.locator(".format input[aria-label='Point colour']").evaluate((el) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    set.call(el, "#ff0000");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  check(await page.locator('.graph-svg [data-role="point"][fill="#ff0000"]').count() > 0, "point colour can be set separately from the bars");
+  await page.check(".format label:has-text('Line after the control group') input");
+  const sepBox = await page.locator('.graph-svg [data-role="separator"]').first().evaluate((el) => [Number(el.getAttribute("y1")), Number(el.getAttribute("y2"))]);
+  await page.hover(".graph-svg");
+  await page.dblclick(".sep-grab >> nth=0");
+  await page.waitForSelector(".popover .separator-options");
+  await page.click(".popover .separator-options button:has-text('Dotted')");
+  check(await page.locator('.graph-svg [data-role="separator"][stroke-dasharray]').count() >= 1 && sepBox[1] > sepBox[0], "double-clicking the control line opens its style options");
   await page.mouse.click(5, 880);
+  check(await page.locator(".graph-caption:has-text('Click a group')").count() === 0, "the how-to text no longer sits under the graph");
+  await menu("Help", "Mouse and keyboard tips");
+  await page.waitForSelector(".modal.tips");
+  check(true, "Help holds the mouse and keyboard tips");
+  await page.click(".modal.tips button:has-text('Close')");
+  await page.screenshot({ path: `${out}/15-values.png` });
   await page.click(".assistant-fab");
   await page.waitForSelector(".assistant-panel");
   check(await page.locator(".assistant-panel button:has-text('Turn on the assistant')").count() === 1, "the assistant opens from the bottom-right button and is off until turned on");

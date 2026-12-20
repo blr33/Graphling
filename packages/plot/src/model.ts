@@ -154,8 +154,32 @@ export interface Annotation {
 
 export interface SeriesFormat {
   color?: string;
+  /** Fill of the data points (symbols). Absent: the group colour on dot plots, white on bars, boxes and violins. */
+  pointColor?: string;
   symbol?: "circle" | "square" | "triangle" | "diamond";
 }
+
+/** Numbers printed above each group (the mean, or the median on box plots). */
+export interface ValueLabels {
+  show: boolean;
+  decimals: number;
+  /** Points; null means the tick label size. */
+  fontSize: number | null;
+  angle: 0 | 45 | 90;
+}
+
+export const DEFAULT_VALUE_LABELS: ValueLabels = { show: false, decimals: 1, fontSize: null, angle: 0 };
+
+/** The line that separates the control group from the others. */
+export interface SeparatorStyle {
+  dash: LineDash;
+  width: number | null;
+  color: string;
+  /** Stop below significance brackets (true) or run the full height of the plot. */
+  belowBrackets: boolean;
+}
+
+export const DEFAULT_SEPARATOR: SeparatorStyle = { dash: "dashed", width: null, color: "#000000", belowBrackets: true };
 
 /** What each heat map cell shows: the value, and optionally a second line beneath it. */
 export interface HeatmapOptions {
@@ -214,6 +238,10 @@ export interface GraphSpec {
   annotations?: Annotation[];
   /** Heat map cell contents and colour scale. */
   heatmap?: HeatmapOptions;
+  /** Numbers above bars and points. */
+  valueLabels?: ValueLabels;
+  /** Style of the control separator line. */
+  separator?: SeparatorStyle;
 }
 
 /** A graph placed on a layout page. Its size is the graph's own size times `scale`. */

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { uid, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type SeriesFormat } from "@graphling/plot";
+import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, uid, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type SeriesFormat } from "@graphling/plot";
 import { NumField } from "./FormatPanel";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
@@ -183,6 +183,7 @@ export function AnnotationOptions(props: { a: Annotation; onChange: (patch: Part
 }
 
 export function GroupOptions(props: { spec: GraphSpec; ids: string[]; names: string[]; id: string; color: string; update: GraphUpdate }) {
+  const pointDefault = props.spec.kind === "scatter" ? props.color : "#ffffff";
   const { spec, id, update } = props;
   const setFor = (targets: string[], patch: SeriesFormat, c?: string) =>
     update((g) => {
@@ -208,7 +209,15 @@ export function GroupOptions(props: { spec: GraphSpec; ids: string[]; names: str
           </select>
         </label>
       </div>
-      <button onClick={() => setFor(props.ids, { color: props.color, symbol: spec.series[id]?.symbol })}>Apply to all groups</button>
+      <div className="pair">
+        <label className="field narrow">
+          <span>Point colour</span>
+          <input type="color" value={spec.series[id]?.pointColor ?? pointDefault} onChange={(e) => setFor([id], { pointColor: e.target.value }, `${id}-pcolor`)} />
+        </label>
+        {spec.series[id]?.pointColor && <button className="link" onClick={() => setFor([id], { pointColor: undefined })}>Default point colour</button>}
+      </div>
+      <button onClick={() => setFor(props.ids, { color: props.color, symbol: spec.series[id]?.symbol, pointColor: spec.series[id]?.pointColor })}>Apply to all groups</button>
+      <ValueLabelOptions spec={spec} update={update} />
     </>
   );
 }
@@ -227,5 +236,55 @@ export function TitleOptions(props: { spec: GraphSpec; update: GraphUpdate }) {
         <p className="note">Drag the title on the graph to move it.</p>
       )}
     </>
+  );
+}
+
+/** Numbers above each group: on or off, decimals, size and angle. */
+export function ValueLabelOptions(props: { spec: GraphSpec; update: GraphUpdate }) {
+  const vl = { ...DEFAULT_VALUE_LABELS, ...props.spec.valueLabels };
+  const set = (p: Partial<typeof vl>) => props.update((g) => ({ ...g, valueLabels: { ...DEFAULT_VALUE_LABELS, ...g.valueLabels, ...p } }));
+  return (
+    <div className="value-labels">
+      <label className="check">
+        <input type="checkbox" checked={vl.show} onChange={(e) => set({ show: e.target.checked })} /> Show values above {props.spec.kind === "bar" ? "bars" : "groups"} ({props.spec.kind === "box" || props.spec.kind === "violin" ? "median" : "mean"})
+      </label>
+      {vl.show && (
+        <>
+          <div className="pair">
+            <NumField label="Decimals" value={vl.decimals} onChange={(v) => v !== null && set({ decimals: Math.max(0, Math.min(6, Math.round(v))) })} placeholder="" />
+            <NumField label="Font size (pt)" value={vl.fontSize} onChange={(v) => set({ fontSize: v === null ? null : Math.max(4, Math.min(36, v)) })} placeholder="Auto" />
+          </div>
+          <div className="seg small" role="group" aria-label="Value label angle">
+            {([0, 45, 90] as const).map((a) => (
+              <button key={a} className={vl.angle === a ? "on" : ""} onClick={() => set({ angle: a })}>{a === 0 ? "Flat" : `${a}°`}</button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The control separator line: style, width, colour and how high it runs. */
+export function SeparatorOptions(props: { spec: GraphSpec; update: GraphUpdate }) {
+  const sp = { ...DEFAULT_SEPARATOR, ...props.spec.separator };
+  const set = (p: Partial<typeof sp>, c?: string) => props.update((g) => ({ ...g, separator: { ...DEFAULT_SEPARATOR, ...g.separator, ...p } }), c);
+  return (
+    <div className="separator-options">
+      <div className="seg small" role="group" aria-label="Line style">
+        {(["solid", "dashed", "dotted"] as const).map((d) => (
+          <button key={d} className={sp.dash === d ? "on" : ""} onClick={() => set({ dash: d })}>{d[0].toUpperCase() + d.slice(1)}</button>
+        ))}
+      </div>
+      <div className="pair">
+        <NumField label="Width (pt)" value={sp.width} onChange={(v) => set({ width: v === null ? null : Math.max(0.1, Math.min(5, v)) })} placeholder="Axis width" />
+        <label className="field narrow">
+          <span>Colour</span>
+          <input type="color" value={sp.color} aria-label="Separator colour" onChange={(e) => set({ color: e.target.value }, "sep-color")} />
+        </label>
+      </div>
+      <label className="check"><input type="checkbox" checked={sp.belowBrackets} onChange={(e) => set({ belowBrackets: e.target.checked })} /> Stop below significance brackets</label>
+      <button className="link danger-link" onClick={() => props.update((g) => ({ ...g, controlSeparator: false }))}>Remove the line</button>
+    </div>
   );
 }

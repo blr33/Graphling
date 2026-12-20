@@ -3,9 +3,9 @@ import { renderGraph, seriesColor, uid, type Annotation, type Bracket, type Data
 import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
 import { round1, startDrag } from "./drag";
 import { NumField } from "./FormatPanel";
-import { AnnotationOptions, AxisOptions, GroupOptions, Popover, TitleOptions } from "./ObjectOptions";
+import { AnnotationOptions, AxisOptions, GroupOptions, Popover, SeparatorOptions, TitleOptions } from "./ObjectOptions";
 
-type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string } | { kind: "width" });
+type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string } | { kind: "width" } | { kind: "separator" });
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -218,6 +218,15 @@ export function GraphView(p: Props) {
                 onDoubleClick={(e) => (e.stopPropagation(), setPop({ kind: "width", at: { x: e.clientX, y: e.clientY } }))}
               />
             ))}
+          {(layout.separators ?? []).map((sp, i) => (
+            <div
+              key={`sep-${i}`}
+              className="sep-grab"
+              title="Control separator. Double-click for its style."
+              style={{ left: sp.x * k - 4, top: sp.y1 * k, width: 8, height: Math.max(4, (sp.y2 - sp.y1) * k) }}
+              onDoubleClick={(e) => (e.stopPropagation(), setPop({ kind: "separator", at: { x: e.clientX, y: e.clientY } }))}
+            />
+          ))}
           {layout.refLines.map((r) => (
             <div
               key={r.id}
@@ -277,16 +286,17 @@ export function GraphView(p: Props) {
         {dragging === "yaxis" && `Y axis ${layout.yAxis.min} to ${spec.yAxis.max}`}
         {dragging === "xaxis" && `X axis ${layout.xAxis?.min} to ${spec.xAxis.max}`}
         {dragging === "ref" && "Moving reference line"}
-        {!dragging && "Click a group to select it; Shift-click adds more; Ctrl/⌘+A selects all. Double-click an axis, group, title or text for its options. Drag bar edges, axes, lines or the corner."}
+
       </div>
       {pop && (
         <Popover
           at={pop.at}
-          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : pop.kind === "width" ? (spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width") : anns.find((a) => a.id === pop.id)?.kind === "text" ? "Text box" : "Arrow or line"}
+          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : pop.kind === "separator" ? "Control separator" : pop.kind === "width" ? (spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width") : anns.find((a) => a.id === pop.id)?.kind === "text" ? "Text box" : "Arrow or line"}
           onClose={() => setPop(null)}
         >
           {pop.kind === "axis" && <AxisOptions spec={spec} table={table} axis={pop.axis} update={p.update} />}
           {pop.kind === "title" && <TitleOptions spec={spec} update={p.update} />}
+          {pop.kind === "separator" && <SeparatorOptions spec={spec} update={p.update} />}
           {pop.kind === "width" && <WidthOptions spec={spec} slot={layout.slot} update={p.update} />}
           {pop.kind === "group" && (
             <GroupOptions spec={spec} ids={allIds} names={allIds.map(groupName)} id={pop.id} color={seriesColor(spec.palette, Math.max(0, allIds.indexOf(pop.id)), allIds.length, spec.series[pop.id]?.color)} update={p.update} />

@@ -230,9 +230,6 @@ export function LayoutView(p: Props) {
             {marquee && <div className="marquee" style={{ left: marquee.x * k, top: marquee.y * k, width: marquee.w * k, height: marquee.h * k }} />}
           </div>
         </div>
-        <p className="graph-caption">
-          Drag on empty space to draw a selection rectangle, then press Ctrl/⌘+C to copy the selection as vectors. Drag items to move them, the blue corner to resize a graph, and the grey corner to resize the page. Double-click a graph to edit it.
-        </p>
       </div>
       {pop && popItem && (
         <Popover at={pop.at} title={popItem.kind === "text" ? "Text box" : "Arrow or line"} onClose={() => setPop(null)}>

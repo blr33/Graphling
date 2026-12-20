@@ -60,3 +60,47 @@ describe("heat map proposal", () => {
     expect(hm).toBeTruthy();
   });
 });
+
+describe("value labels, point colour and separator", () => {
+  const t: ColumnTable = { id: "t", kind: "column", name: "t", controlId: "a", columns: [
+    { id: "a", name: "Ctrl", values: [1, 2, 3] },
+    { id: "b", name: "Drug", values: [4, 5, 6] },
+  ] };
+  const dupAttr = (svg: string) => (svg.match(/<[a-z]+\b[^>]*>/g) ?? []).some((tag) => {
+    const names = [...tag.matchAll(/\s([a-zA-Z:-]+)=/g)].map((m) => m[1]);
+    return new Set(names).size !== names.length;
+  });
+  it("prints each group's mean with the chosen decimals and angle", () => {
+    const g = newGraph("t", "bar", "g");
+    g.valueLabels = { show: true, decimals: 2, fontSize: 8, angle: 45 };
+    const svg = renderGraph(g, t).svg;
+    expect(svg).toContain(">2.00<");
+    expect(svg).toContain(">5.00<");
+    expect(svg).toContain("rotate(-45");
+  });
+  it("colours points separately from bars", () => {
+    const g = newGraph("t", "bar", "g");
+    g.series = { a: { pointColor: "#ff0000" } };
+    expect(renderGraph(g, t).svg).toContain('fill="#ff0000"');
+  });
+  it("keeps the separator inside the axes and styles it", () => {
+    const g = newGraph("t", "scatter", "g");
+    g.controlSeparator = true;
+    g.separator = { dash: "dotted", width: 1, color: "#123456", belowBrackets: false };
+    const r = renderGraph(g, t);
+    const sep = r.layout.separators![0];
+    expect(sep.y1).toBeGreaterThanOrEqual(r.layout.plot.y);
+    expect(sep.y2).toBeLessThanOrEqual(r.layout.plot.y + r.layout.plot.h);
+    expect(r.svg).toContain('stroke="#123456"');
+    expect(dupAttr(r.svg)).toBe(false);
+  });
+  it("never writes an attribute twice (exported SVG must be valid XML)", () => {
+    for (const dash of ["solid", "dashed", "dotted"] as const) {
+      const g = newGraph("t", "scatter", "g");
+      g.controlSeparator = true;
+      g.separator = { dash, width: null, color: "#000000", belowBrackets: true };
+      g.yAxis.refLines = [{ id: "r", value: 2, dash, color: "#000000", width: 0.5 }];
+      expect(dupAttr(renderGraph(g, t).svg)).toBe(false);
+    }
+  });
+});
