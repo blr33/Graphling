@@ -117,7 +117,7 @@ export function SourceView(props: { source: SourceFile; versions: DataTable[]; s
 
       <div className="data-head">
         <h4>Data{sum.rows.length > shown.length ? ` (first ${shown.length} of ${sum.rows.length} rows)` : ""}</h4>
-        <label className="check"><input type="checkbox" checked={turned} onChange={(e) => setTurned(e.target.checked)} /> Turn on its side</label>
+        <label className="check"><input type="checkbox" checked={turned} onChange={(e) => setTurned(e.target.checked)} /> Transpose (swap rows and columns)</label>
         <label className="check"><input type="checkbox" checked={raw} onChange={(e) => setRaw(e.target.checked)} /> Show the file exactly as written</label>
       </div>
       {raw ? (

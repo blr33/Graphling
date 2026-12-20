@@ -342,7 +342,7 @@ export function proposeRecipes(source: SourceFile): Proposal[] {
   if (plain.hasHeader && plain.rows.length <= 2 && plain.columns.length >= 3) {
     const side = summarize(source.text, true);
     if (side.numericColumns.length && side.labelColumn !== undefined)
-      return proposeFrom(source, side, true).map((p) => ({ ...p, why: `${p.why} The file lists samples across its columns, so it is read turned on its side.` }));
+      return proposeFrom(source, side, true).map((p) => ({ ...p, why: `${p.why} The file lists samples across its columns, so it is transposed (rows and columns swapped).` }));
   }
   return proposeFrom(source, plain, false);
 }

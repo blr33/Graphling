@@ -179,7 +179,7 @@ export function ImportDialog(p: Props) {
                   });
                 }}
               />{" "}
-              Turn the file on its side (samples are across the columns)
+              Transpose (swap rows and columns, for samples listed across the columns)
             </label>
 
             {recipe.shape === "rows" && (
