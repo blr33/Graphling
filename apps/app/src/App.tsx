@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   buildExample,
   emptyProject,
@@ -27,15 +27,19 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FormatPanel } from "./components/FormatPanel";
 import { GraphView } from "./components/GraphView";
 import { LayoutView, arrange } from "./components/LayoutView";
+import { AiSettingsDialog, DropBox, SourceView, readDataFiles } from "./components/Files";
+import { ImportDialog } from "./components/ImportDialog";
+import { loadAi, type AiSettings } from "./ai";
+import { addVersion, updateVersion } from "./importer";
 import { ResultsView } from "./components/ResultsView";
 import { StartScreen, type StartChoice } from "./components/StartScreen";
 import { TableView } from "./components/TableView";
 import { copyGraph, exportPdf, exportPng, exportSvg } from "./export";
-import { parseProject, renderPage } from "@graphling/plot";
+import { parseProject, renderPage, uid, type ImportRecipe, type SourceFile } from "@graphling/plot";
 import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
 
-type Kind = "table" | "analysis" | "graph" | "layout";
+type Kind = "table" | "analysis" | "graph" | "layout" | "source";
 type Sel = { type: Kind; id: string } | null;
 const TABS: [Kind, string][] = [["table", "Data"], ["graph", "Graph"], ["analysis", "Analysis"], ["layout", "Layout"]];
 const AUTOSAVE = "graphling-autosave";
@@ -61,6 +65,11 @@ export function App() {
   const [selectedSeries, setSelectedSeries] = useState<string[]>([]);
   const [layoutSel, setLayoutSel] = useState<string[]>([]);
   const [lastOf, setLastOf] = useState<Partial<Record<Kind, string>>>({});
+  // Import window: a file (new or already in the project), and the version being edited, if any.
+  const [importing, setImporting] = useState<{ source: SourceFile; tableId?: string; queue: SourceFile[] } | null>(null);
+  const [ai, setAi] = useState<AiSettings>(loadAi);
+  const [aiSettings, setAiSettings] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
   const [resume] = useState(loadAutosave);
@@ -158,6 +167,8 @@ export function App() {
       }
       if (s.type === "analysis") return { ...p, analyses: p.analyses.filter((a) => a.id !== s.id), graphs: p.graphs.map((g) => (g.analysisId === s.id ? { ...g, analysisId: undefined } : g)) };
       if (s.type === "layout") return { ...p, layouts: (p.layouts ?? []).filter((l) => l.id !== s.id) };
+      // Removing a file keeps the tables made from it; they just stop being linked to it.
+      if (s.type === "source") return { ...p, sources: (p.sources ?? []).filter((x) => x.id !== s.id), tables: p.tables.map((t) => (t.import?.sourceId === s.id ? { ...t, import: undefined } : t)) };
       return { ...p, graphs: p.graphs.filter((g) => g.id !== s.id), layouts: (p.layouts ?? []).map((l) => ({ ...l, items: l.items.filter((i) => i.kind !== "graph" || i.graphId !== s.id) })) };
     });
     setSel(null);
@@ -172,6 +183,8 @@ export function App() {
             ? { ...p, analyses: p.analyses.map((a) => (a.id === s.id ? { ...a, name } : a)) }
             : s.type === "layout"
               ? { ...p, layouts: (p.layouts ?? []).map((l) => (l.id === s.id ? { ...l, name } : l)) }
+              : s.type === "source"
+                ? { ...p, sources: (p.sources ?? []).map((x) => (x.id === s.id ? { ...x, name } : x)) }
               : { ...p, graphs: p.graphs.map((g) => (g.id === s.id ? { ...g, name } : g)) },
       `rename-${s.id}`,
     );
@@ -247,12 +260,72 @@ export function App() {
     }
   };
 
+  /** Files dropped or chosen: each opens the import window in turn. */
+  const importFiles = async (files: FileList | File[]) => {
+    const { ok, skipped } = await readDataFiles(files);
+    if (skipped.length) setMessage(`Skipped ${skipped.join(", ")}: Graphling imports CSV, TSV and TXT files. Export FCS data from FlowJo or similar as CSV first.`);
+    const sources: SourceFile[] = ok.map((f) => ({ id: uid("s"), name: f.name, text: f.text, importedAt: new Date().toISOString() }));
+    if (sources.length) setImporting({ source: sources[0], queue: sources.slice(1) });
+  };
+
+  const applyImport = (r: ImportRecipe) => {
+    if (!importing) return;
+    const { source, tableId, queue } = importing;
+    if (tableId) {
+      update((p) => updateVersion(p, tableId, r));
+      const g = project.graphs.find((x) => x.tableId === tableId);
+      if (g) setSel({ type: "graph", id: g.id });
+    } else {
+      const base = start === "project" && !project.tables.length ? emptyProject() : project;
+      const out = addVersion(base, source, r, uid("t"));
+      if (base === project) update(() => out.project);
+      else replace(out.project);
+      setSel({ type: "graph", id: out.graphId });
+      setStart(null);
+    }
+    setImporting(queue.length ? { source: queue[0], queue: queue.slice(1) } : null);
+  };
+
+  const editImport = (t: DataTable) => {
+    const src = project.sources?.find((x) => x.id === t.import?.sourceId);
+    if (src && t.import) setImporting({ source: src, tableId: t.id, queue: [] });
+  };
+
+  // Files can be dropped anywhere in the window, not only on the drop box.
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) setDragging(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(false);
+      if (e.dataTransfer?.files.length) importFiles(e.dataTransfer.files);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  });
+
   const commands: Command[] = useMemo(() => {
     const c: Command[] = [
       { id: "new-table", label: "New data table and graph", hint: "add create", run: () => setStart("table") },
       { id: "new-project", label: "New project", hint: "start over", run: () => setStart("project") },
       { id: "open", label: "Open project…", hint: "file load", run: open },
       { id: "examples", label: "Open example data…", hint: "sample demo nature science cell", run: () => setExamples(true) },
+      { id: "import", label: "Import a CSV file…", hint: "drop data file flow cytometry fcs flowjo", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
+      { id: "ai", label: "AI assistant settings…", hint: "api key anthropic claude", run: () => setAiSettings(true) },
       { id: "save", label: "Save project…", hint: "file", run: save },
       { id: "layout", label: "New layout page", hint: "figure arrange panels page", run: () => newLayoutPage() },
       { id: "undo", label: "Undo", run: undo },
@@ -406,6 +479,23 @@ export function App() {
 
       <div className="body">
         <nav className="navigator">
+          <h4>Files</h4>
+          <DropBox onFiles={importFiles} />
+          <ul>
+            {(project.sources ?? []).map((src) => (
+              <Fragment key={src.id}>
+                {navItem({ type: "source", id: src.id }, src.name, "▤")}
+                {project.tables
+                  .filter((t) => t.import?.sourceId === src.id)
+                  .map((t) => (
+                    <li key={`v-${t.id}`} className={`version ${sel?.id === t.id ? "on" : ""}`} onClick={() => setSel({ type: "table", id: t.id })} title="A version: this file read by a saved recipe">
+                      <span className="nav-icon">↳</span>
+                      <span className="nav-name">{t.name}</span>
+                    </li>
+                  ))}
+              </Fragment>
+            ))}
+          </ul>
           <h4>Data tables</h4>
           <ul>{project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥"))}</ul>
           <h4>Analysis</h4>
@@ -430,7 +520,22 @@ export function App() {
                 <button className="primary" onClick={() => setAnalyzeFor(currentTable.id)}>Analyze</button>
                 <button onClick={() => addGraph(currentTable)}>New graph</button>
               </div>
-              <TableView table={currentTable} update={updateTable(currentTable.id)} />
+              {currentTable.import ? (
+                <>
+                  <div className="import-banner">
+                    <span>
+                      Built from <button className="link" onClick={() => setSel({ type: "source", id: currentTable.import!.sourceId })}>{project.sources?.find((x) => x.id === currentTable.import!.sourceId)?.name ?? "a file"}</button> by a saved recipe. The original file is unchanged.
+                    </span>
+                    <button className="primary" onClick={() => editImport(currentTable)}>Edit import…</button>
+                    <button onClick={() => updateTable(currentTable.id)((t) => ({ ...t, import: undefined }))} title="Stop rebuilding from the file so the values can be edited by hand">Detach to edit values</button>
+                  </div>
+                  <fieldset className="readonly-grid" disabled>
+                    <TableView table={currentTable} update={updateTable(currentTable.id)} />
+                  </fieldset>
+                </>
+              ) : (
+                <TableView table={currentTable} update={updateTable(currentTable.id)} />
+              )}
             </>
           )}
           {analysis && outputs.get(analysis.id) && <ResultsView out={outputs.get(analysis.id)!} />}
@@ -446,6 +551,14 @@ export function App() {
               </div>
               <GraphView spec={currentGraph} table={currentTable} brackets={extras.brackets} fits={extras.fits} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} zoom={zoom} />
             </>
+          )}
+          {sel?.type === "source" && project.sources?.find((x) => x.id === sel.id) && (
+            <SourceView
+              source={project.sources!.find((x) => x.id === sel.id)!}
+              versions={project.tables.filter((t) => t.import?.sourceId === sel.id)}
+              onOpen={(id) => setSel({ type: "table", id })}
+              onNewVersion={() => setImporting({ source: project.sources!.find((x) => x.id === sel.id)!, queue: [] })}
+            />
           )}
           {currentLayout && (
             <>
@@ -492,6 +605,19 @@ export function App() {
       )}
       {examples && <ExamplesDialog onOpen={openExample} onClose={() => setExamples(false)} />}
       {palette && <CommandPalette commands={commands} onClose={() => setPalette(false)} />}
+      {importing && (
+        <ImportDialog
+          key={importing.source.id + (importing.tableId ?? "")}
+          source={importing.source}
+          initial={importing.tableId ? project.tables.find((t) => t.id === importing.tableId)?.import?.recipe : undefined}
+          ai={ai}
+          onAiSettings={() => setAiSettings(true)}
+          onApply={applyImport}
+          onCancel={() => setImporting(importing.queue.length ? { source: importing.queue[0], queue: importing.queue.slice(1) } : null)}
+        />
+      )}
+      {aiSettings && <AiSettingsDialog settings={ai} onClose={(s) => (setAi(s), setAiSettings(false))} />}
+      {dragging && !importing && <div className="drop-overlay"><div>Drop CSV files to import</div></div>}
       {message && <div className="toast">{message}</div>}
     </div>
   );

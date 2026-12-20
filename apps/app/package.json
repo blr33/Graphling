@@ -10,12 +10,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@graphling/plot": "0.1.0",
     "@graphling/stats": "0.1.0",
     "jspdf": "^4.2.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "svg2pdf.js": "^2.9.0"
+    "svg2pdf.js": "^2.9.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/react": "^19.1.2",

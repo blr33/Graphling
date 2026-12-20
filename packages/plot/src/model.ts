@@ -11,6 +11,8 @@ export interface ColumnTable {
   columns: { id: string; name: string; values: Cell[] }[];
   /** Id of the column marked as the control group, if any. */
   controlId?: string;
+  /** Set when the table is built from an imported file by a saved recipe. */
+  import?: TableImport;
 }
 
 export interface XYTable {
@@ -23,6 +25,58 @@ export interface XYTable {
   replicates: number;
   /** Each data set holds `replicates` sub-columns of Y values, aligned with x. */
   datasets: { id: string; name: string; values: Cell[][] }[];
+  import?: TableImport;
+}
+
+/** An imported file, kept exactly as it was read. Tables are rebuilt from it by their recipe. */
+export interface SourceFile {
+  id: string;
+  name: string;
+  text: string;
+  importedAt: string;
+}
+
+/** Links a table to the original file and the recipe that turns the file into the table. */
+export interface TableImport {
+  sourceId: string;
+  recipe: ImportRecipe;
+}
+
+/** How to turn an imported file into a data table and graph. Every step is recorded, so it can be edited later. */
+export interface ImportRecipe {
+  /**
+   * "columns": each numeric column is a group.
+   * "rows": rows are samples; each row's label names its group and one numeric column gives the value.
+   * "xy": one numeric column is X and the others are Y data sets.
+   */
+  shape: "columns" | "rows" | "xy";
+  /** columns: the groups; rows: one value column; xy: the Y columns (indexes into the file's columns). */
+  valueColumns: number[];
+  /** rows: the column holding each sample's label. */
+  labelColumn?: number;
+  /** xy: the X column. */
+  xColumn?: number;
+  /** rows: put samples whose names differ only by a replicate number (WT_1, WT_2) in one group. */
+  mergeReplicates: boolean;
+  /** Tidy labels automatically: drop file extensions such as .fcs, FlowJo "Specimen_001_" prefixes, underscores and shared prefixes. */
+  cleanLabels: boolean;
+  /** Find-and-replace steps applied to group names after cleaning, in order. */
+  renames: { find: string; replace: string }[];
+  /** Group names (after cleaning and renaming) to leave out. */
+  exclude: string[];
+  /** Group order; groups not listed keep their place after these. */
+  order: string[];
+  /** Group name used as the control (drawn first, separated, and used by statistics). */
+  control?: string;
+  /** Colour for the control group, if it should stand out. */
+  controlColor?: string;
+  graphKind: "scatter" | "bar" | "box" | "xy";
+  yTitle?: string;
+  xTitle?: string;
+  /** Run a test against the control (or between two groups) when the graph is made. */
+  stats: "auto" | "none";
+  /** Plain-English instructions that produced this recipe, newest last (from the user or the assistant). */
+  notes?: string[];
 }
 
 export type DataTable = ColumnTable | XYTable;
@@ -164,4 +218,6 @@ export interface Project {
   analyses: Analysis[];
   graphs: GraphSpec[];
   layouts?: LayoutPage[];
+  /** Imported files, unchanged. */
+  sources?: SourceFile[];
 }

@@ -54,6 +54,7 @@ export function parseProject(text: string): Project {
   const analyses = arr(p.analyses).filter((a) => isObj(a) && typeof a.id === "string" && ids.has(a.tableId as string) && isObj(a.options));
   const graphs = arr(p.graphs).filter((g) => isObj(g) && typeof g.id === "string" && ids.has(g.tableId as string) && isObj(g.xAxis) && isObj(g.yAxis));
   for (const g of graphs as Record<string, unknown>[]) if (!isObj(g.series)) g.series = {};
+  const sources = arr(p.sources).filter((x) => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && typeof x.text === "string");
   const layouts = arr(p.layouts).filter((l) => isObj(l) && typeof l.id === "string" && Array.isArray(l.items));
   return {
     format: "graphling-project",
@@ -63,5 +64,6 @@ export function parseProject(text: string): Project {
     analyses,
     graphs,
     layouts,
+    sources,
   } as unknown as Project;
 }

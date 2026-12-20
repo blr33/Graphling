@@ -218,6 +218,57 @@ try {
   await ldl.saveAs(`${out}/layout.pdf`);
   const lpdf = readFileSync(`${out}/layout.pdf`).toString("latin1");
   check(lpdf.startsWith("%PDF") && !/\/Subtype\s*\/Image/.test(lpdf), "layout PDF export is vector");
+  // ---- CSV import ----
+  await page.keyboard.press("Escape");
+  const csv = [
+    ",Lymphocytes/Single Cells/Live | Freq. of Parent (%),Lymphocytes/Single Cells/Live/CD69+ | Freq. of Parent (%)",
+    "Specimen_001_beads_1.fcs,95.1,2.1",
+    "Specimen_002_beads_2.fcs,94.8,1.9",
+    "Specimen_003_DrugA_1.fcs,80.2,35.5",
+    "Specimen_004_DrugA_2.fcs,81.0,33.9",
+    "Specimen_005_DrugB_1.fcs,70.4,50.2",
+    "Specimen_006_DrugB_2.fcs,71.9,48.8",
+    "Mean,82.2,28.7",
+  ].join("\n");
+  await page.locator(".drop-box input[type=file]").setInputFiles({ name: "flow_export.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.waitForSelector(".import-modal");
+  const nProp = await page.locator(".proposal:not(.custom)").count();
+  check(nProp >= 1 && nProp <= 3, `importing a CSV proposes ${nProp} reading(s) plus a set-it-up-myself option`);
+  const names = await page.locator(".group-name").evaluateAll((els) => els.map((e) => e.value));
+  check(JSON.stringify(names) === JSON.stringify(["beads", "DrugA", "DrugB"]), `sample names are tidied and pooled (${names.join(", ")})`);
+  check(await page.locator(".group-list li:first-child .tag:has-text('control')").count() === 1, "beads is detected as the control and listed first");
+  check(await page.locator(".import-thumb svg").count() >= 1, "proposals show live graph previews");
+  await page.fill("input[aria-label='Rename DrugA']", "Drug A");
+  await page.press("input[aria-label='Rename DrugA']", "Enter");
+  await page.waitForSelector("input[aria-label='Rename Drug A']");
+  check(true, "a group can be renamed in the preview");
+  await page.click(".undo-pair button:has-text('Undo')");
+  await page.waitForSelector("input[aria-label='Rename DrugA']");
+  check(true, "Undo reverses the rename");
+  await page.click(".import-edit .seg button:has-text('Bar')");
+  await page.screenshot({ path: `${out}/12-import.png` });
+  await page.click(".import-modal button.primary:has-text('Create graph')");
+  await page.waitForSelector(".graph-paper");
+  check(await page.locator('.graph-svg [data-role="bar"]').count() === 3, "Create graph makes a bar graph with three groups");
+  check(await page.locator(".navigator li.version").count() >= 1, "the Files panel lists the file and its version");
+  await page.locator(".navigator li").filter({ has: page.locator(".nav-icon", { hasText: "▤" }) }).first().click();
+  await page.waitForSelector(".source-view");
+  check(await page.locator(".source-view").textContent().then((t) => t.includes("Specimen_001_beads_1.fcs")), "the original file is shown unchanged");
+  await page.click(".navigator li.version");
+  await page.click("button:has-text('Edit import')");
+  await page.waitForSelector(".import-modal");
+  check(await page.locator(".import-modal h2:has-text('Edit import')").count() === 1, "Edit import reopens the saved recipe");
+  await page.click(".import-modal button:has-text('Cancel')");
+  // A real drag-and-drop onto the window.
+  await page.evaluate((text) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([text], "second.csv", { type: "text/csv" }));
+    window.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, "Time,A,B\n0,1,2\n1,2,3\n2,4,5\n3,8,9\n");
+  await page.waitForSelector(".import-modal");
+  check(await page.locator(".proposal:has-text('X')").count() >= 1, "dropping a file on the window opens the importer, and an ascending first column offers X and Y");
+  await page.click(".import-modal button:has-text('Cancel')");
   check(errors.length === 0, `no errors in the page console${errors.length ? ": " + errors.join(" | ") : ""}`);
 } finally {
   await browser.close();

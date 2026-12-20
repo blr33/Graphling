@@ -248,3 +248,44 @@ kbd { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; paddin
 .item-corner, .page-corner { width: 12px; height: 12px; border: 1.5px solid var(--accent); background: #fff; border-radius: 2px; cursor: nwse-resize; }
 .page-corner { border-color: #98a2b3; }
 .marquee { position: absolute; border: 1px solid var(--select); background: rgba(34, 195, 166, 0.1); pointer-events: none; }
+
+/* ---- Files panel and CSV import ---- */
+.drop-box { margin: 4px 12px 6px; border: 1.5px dashed #a9b1be; border-radius: 8px; padding: 10px 8px; text-align: center; color: var(--muted); font-size: 12px; cursor: pointer; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 2px; width: calc(100% - 24px); }
+.drop-box:hover, .drop-box.over { border-color: var(--select); background: var(--accent-soft); color: var(--accent); }
+.drop-box .plus { font-size: 20px; line-height: 1; font-weight: 300; }
+.navigator li.version { padding-left: 22px; font-size: 12px; }
+.drop-overlay { position: fixed; inset: 0; z-index: 30; background: rgba(22, 33, 62, 0.45); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 20px; pointer-events: none; }
+.drop-overlay > * { border: 2px dashed #fff; border-radius: 14px; padding: 40px 60px; }
+.import-backdrop { background: rgba(16, 24, 40, 0.55); z-index: 20; }
+.modal.import-modal { width: min(1180px, 96vw); max-height: 94vh; overflow: auto; }
+.import-head { display: flex; align-items: flex-start; gap: 12px; }
+.import-head > div:first-child { flex: 1; }
+.undo-pair { display: inline-flex; gap: 4px; }
+.proposal-row { display: flex; gap: 10px; overflow-x: auto; padding: 6px 0 10px; }
+.proposal { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); min-width: 200px; text-align: center; font-size: 12px; }
+.proposal.selected { border-color: var(--select); box-shadow: 0 0 0 3px rgba(34, 195, 166, 0.2); }
+.import-thumb svg { width: 200px; height: auto; display: block; }
+.custom-thumb { width: 200px; height: 140px; display: flex; align-items: center; justify-content: center; font-size: 32px; color: var(--muted); }
+.import-edit { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.1fr) minmax(240px, 1fr); gap: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+.import-edit h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 6px; }
+.col-picks { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.group-list ul { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.group-list li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.group-list li:last-child { border-bottom: none; }
+.group-name { flex: 1; min-width: 0; border: 1px solid transparent; padding: 2px 4px; border-radius: 4px; }
+.group-name:focus { border-color: var(--line); outline: none; }
+.tag { font-size: 10px; padding: 1px 5px; border-radius: 8px; background: #eef7d6; color: #44601a; }
+.control-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
+.ai-box textarea { width: 100%; min-height: 70px; resize: vertical; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; box-sizing: border-box; }
+.ai-actions { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.ai-reply { margin-top: 8px; padding: 6px 8px; background: var(--accent-soft); border-radius: 6px; font-size: 12px; }
+.ai-box details pre { max-height: 180px; overflow: auto; font-size: 11px; background: #f6f7f9; padding: 6px; }
+.import-banner { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 10px; background: var(--accent-soft); border-radius: 8px; font-size: 13px; }
+.import-banner > span { flex: 1; }
+fieldset.readonly-grid { border: 0; padding: 0; margin: 0; min-width: 0; }
+.source-view .grid.raw td { padding: 3px 6px; font-size: 12px; white-space: nowrap; }
+.versions { list-style: none; padding: 0; }
+.versions li { padding: 4px 0; }
+.privacy { font-size: 13px; padding-left: 18px; }
+.key-row { display: flex; gap: 6px; align-items: center; }
+.key-row input { flex: 1; }
