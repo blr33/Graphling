@@ -347,3 +347,13 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .grid td.rowtitle input:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff; }
 .modal-backdrop.top-layer { z-index: 60; }
 .toast { z-index: 70; }
+
+/* ---- File inspection ---- */
+.source-view .data-head { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.source-view .data-head h4 { margin: 0; }
+.grid.inspect th { font-size: 12px; white-space: nowrap; }
+.grid.inspect th.numeric { text-align: right; }
+.grid.inspect tr.col-types th { font-weight: 400; font-size: 11px; color: var(--muted); background: #f8f9fb; }
+.grid.inspect tr.col-types th.numeric { color: #1f7a63; }
+.grid.raw td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.proposal-row.suggestions .proposal { max-width: 260px; }

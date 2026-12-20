@@ -239,9 +239,16 @@ try {
     "Mean,82.2,28.7",
   ].join("\n");
   await page.locator(".drop-box input[type=file]").setInputFiles({ name: "flow_export.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await page.waitForSelector(".source-view");
+  check(await page.locator(".import-modal").count() === 0, "a dropped file opens as a table to inspect, with no graph forced on it");
+  check(await page.locator(".grid.inspect tbody tr").count() === 6, "the inspection table shows the six samples and leaves out the Mean row");
+  check(await page.locator(".source-view .note:has-text('Left out: 1 summary row')").count() === 1, "the view says what cleaning left out");
+  check(await page.locator(".grid.inspect tr.col-types th.numeric").count() === 2, "each column is labelled as numbers or text, with its range");
+  const nProp = await page.locator(".suggestions .proposal:not(.custom)").count();
+  check(nProp >= 1 && nProp <= 3, `the file view suggests ${nProp} graph(s) plus a set-it-up-myself option`);
+  await page.screenshot({ path: `${out}/12a-inspect.png` });
+  await page.click(".suggestions .proposal >> nth=0");
   await page.waitForSelector(".import-modal");
-  const nProp = await page.locator(".proposal:not(.custom)").count();
-  check(nProp >= 1 && nProp <= 3, `importing a CSV proposes ${nProp} reading(s) plus a set-it-up-myself option`);
   const names = await page.locator(".group-name").evaluateAll((els) => els.map((e) => e.value));
   check(JSON.stringify(names) === JSON.stringify(["beads", "DrugA", "DrugB"]), `sample names are tidied and pooled (${names.join(", ")})`);
   check(await page.locator(".group-list li:first-child .tag:has-text('control')").count() === 1, "beads is detected as the control and listed first");
@@ -274,9 +281,9 @@ try {
     window.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
     window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
   }, "Time,A,B\n0,1,2\n1,2,3\n2,4,5\n3,8,9\n");
-  await page.waitForSelector(".import-modal");
-  check(await page.locator(".proposal:has-text('X')").count() >= 1, "dropping a file on the window opens the importer, and an ascending first column offers X and Y");
-  await page.click(".import-modal button:has-text('Cancel')");
+  await page.waitForSelector(".source-view h2:has-text('second.csv')");
+  check(await page.locator(".suggestions .proposal:has-text('X')").count() >= 1, "dropping a file on the window opens it, and an ascending first column suggests X and Y");
+  check(await page.locator(".drop-overlay").count() === 0, "the drop overlay goes away after the drop");
   // ---- Graph types, heat map, bar width dialog, assistant ----
   await menu("File", "Open example data");
   await page.click(".example-card:has-text('heat map')");

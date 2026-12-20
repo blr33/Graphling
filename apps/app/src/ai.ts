@@ -34,7 +34,7 @@ export function saveAi(s: AiSettings) {
 
 /** Exactly what will be sent, so it can be shown to the user before sending. */
 export function buildPayload(src: SourceFile, recipe: ImportRecipe, groups: string[], request: string, sendValues: boolean) {
-  const sum = summarize(src.text);
+  const sum = summarize(src.text, !!recipe.transpose);
   const labels = sum.labelColumn === undefined ? [] : [...new Set(sum.rows.map((r) => r[sum.labelColumn!] ?? ""))].slice(0, 200);
   return {
     file: src.name,
@@ -60,7 +60,7 @@ const Recipe = z.object({
   order: z.array(z.string()),
   control: z.string().nullable(),
   controlColor: z.string().nullable().describe("Hex colour such as #888888, or null."),
-  graphKind: z.enum(["scatter", "bar", "box", "xy"]),
+  graphKind: z.enum(["scatter", "bar", "box", "violin", "heatmap", "xy"]),
   yTitle: z.string().nullable(),
   xTitle: z.string().nullable(),
   stats: z.enum(["auto", "none"]),
@@ -78,7 +78,7 @@ Recipe fields:
 - order: group names in the order to draw them. The control is always drawn first.
 - control: the group used as the control: drawn first, separated by a dashed line, and used as the reference for statistics. Use a name exactly as it will appear after renames.
 - controlColor: a hex colour for the control, or null to use the palette.
-- graphKind: "scatter" (dot plot with mean and error bars), "bar", "box", or "xy".
+- graphKind: "scatter" (dot plot with mean and error bars), "bar", "box", "violin", "heatmap" (columns shape with labelColumn as row titles), or "xy".
 - yTitle, xTitle: axis titles, or null.
 - stats: "auto" runs a test against the control (or between two groups); "none" runs none.
 
@@ -112,11 +112,12 @@ export async function askAssistant(settings: AiSettings, src: SourceFile, recipe
 
 /** Keeps only column indexes that exist and colours that are hex codes; records the request. */
 function checkRecipe(o: z.infer<typeof Recipe>, src: SourceFile, prev: ImportRecipe, request: string): ImportRecipe {
-  const n = summarize(src.text).columns.length;
+  const n = summarize(src.text, !!prev.transpose).columns.length;
   const ok = (i: number | null | undefined) => (typeof i === "number" && i >= 0 && i < n ? i : undefined);
   const cols = o.valueColumns.filter((i) => ok(i) !== undefined);
   return {
     shape: o.shape,
+    transpose: prev.transpose,
     valueColumns: cols.length ? cols : prev.valueColumns,
     labelColumn: ok(o.labelColumn) ?? prev.labelColumn,
     xColumn: ok(o.xColumn) ?? prev.xColumn,

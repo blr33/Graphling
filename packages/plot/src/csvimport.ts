@@ -4,7 +4,7 @@
 import type { Cell, ColumnTable, DataTable, ImportRecipe, SourceFile, XYTable } from "./model";
 
 /** Splits CSV, TSV or semicolon-separated text into rows of cells. Handles quoted cells. */
-export function parseDelimited(text: string): string[][] {
+export function parseDelimited(text: string, keepBlank = false): string[][] {
   const body = text.replace(/^\uFEFF/, "");
   const firstLine = body.slice(0, body.search(/\r?\n|$/));
   const counts = [",", "\t", ";"].map((d) => [d, firstLine.split(d).length] as const);
@@ -37,7 +37,7 @@ export function parseDelimited(text: string): string[][] {
     row.push(cell);
     rows.push(row);
   }
-  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  return keepBlank ? rows : rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
 /** A number from a cell, allowing "12.5%", "1,234" and spaces; null when it is not a number. */
@@ -62,8 +62,23 @@ export interface ColumnInfo {
   distinct: number;
 }
 
+/** What cleaning left out, so the inspection view can say so. */
+export interface CleanReport {
+  /** Lines above the table, such as instrument name and date. */
+  preambleRows: number;
+  /** Lines below the table, such as notes. */
+  footerRows: number;
+  /** Columns with no values at all (often trailing commas). */
+  emptyColumns: number;
+  /** Rows that summarise others (Mean, SD) rather than being samples. */
+  summaryRows: number;
+}
+
 export interface CsvSummary {
   hasHeader: boolean;
+  /** For each kept column, its position in the original file. */
+  fileColumns: number[];
+  report: CleanReport;
   columns: ColumnInfo[];
   /** Data rows (header removed). */
   rows: string[][];
@@ -75,8 +90,46 @@ export interface CsvSummary {
 /** Rows that summarise others (FlowJo adds Mean and SD rows) and are not samples. */
 const SUMMARY_ROW = /^(mean|average|sd|s\.d\.|std\.? ?dev|sem|median|cv|min|max|count|total)$/i;
 
-export function summarize(text: string): CsvSummary {
-  const all = parseDelimited(text);
+const filled = (c: string | undefined) => (c ?? "").trim() !== "";
+
+/**
+ * Finds the rectangular block that holds the data. Instrument exports often put
+ * metadata lines above the table and notes below it, and spreadsheets leave
+ * trailing commas that look like empty columns. The block is the longest run of
+ * rows that fill at least half the usual row width; empty columns are dropped.
+ */
+export function findBlock(rows: string[][]): { rows: string[][]; columns: number[]; preambleRows: number; footerRows: number; emptyColumns: number } {
+  const counts = rows.map((r) => r.filter(filled).length);
+  const freq = new Map<number, number>();
+  counts.forEach((c) => c >= 2 && freq.set(c, (freq.get(c) ?? 0) + 1));
+  const usual = [...freq].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? Math.max(1, ...counts);
+  const need = Math.max(usual >= 2 ? 2 : 1, Math.ceil(usual / 2));
+  let best = { start: 0, end: rows.length, score: -1 };
+  let start = -1;
+  for (let i = 0; i <= rows.length; i++) {
+    const ok = i < rows.length && counts[i] >= need;
+    if (ok && start < 0) start = i;
+    if (!ok && start >= 0) {
+      const score = i - start;
+      if (score > best.score) best = { start, end: i, score };
+      start = -1;
+    }
+  }
+  if (best.score < 0) best = { start: 0, end: rows.length, score: 0 };
+  // Metadata lines just above the header ("Date, 2026-12-19") are shorter than the table; skip them.
+  // A header may leave its first cell empty (FlowJo does), so allow one missing cell.
+  while (best.end - best.start > 2 && counts[best.start] < usual - 1) best.start++;
+  const block = rows.slice(best.start, best.end);
+  const width = Math.max(0, ...block.map((r) => r.length));
+  // A column is kept when it has a value below the header row (a header alone is not data).
+  const columns = Array.from({ length: width }, (_, i) => i).filter((i) => block.slice(1).some((r) => filled(r[i])) || (block.length === 1 && filled(block[0][i])));
+  const emptyColumns = Array.from({ length: width }, (_, i) => i).filter((i) => !columns.includes(i) && block.some((r) => i < r.length)).length;
+  return { rows: block.map((r) => columns.map((i) => (r[i] ?? "").trim())), columns, preambleRows: counts.slice(0, best.start).filter((c) => c > 0).length, footerRows: counts.slice(best.end).filter((c) => c > 0).length, emptyColumns };
+}
+
+export function summarize(text: string, transpose = false): CsvSummary {
+  const block = findBlock(parseDelimited(text, true));
+  const all = transpose ? Array.from({ length: Math.max(0, ...block.rows.map((r) => r.length)) }, (_, i) => block.rows.map((r) => r[i] ?? "")) : block.rows;
   const width = Math.max(0, ...all.map((r) => r.length));
   const first = all[0] ?? [];
   const rest = all.slice(1);
@@ -95,8 +148,17 @@ export function summarize(text: string): CsvSummary {
   });
   const textCols = columns.filter((c) => !c.numeric && c.distinct > 1);
   const labelColumn = textCols.length ? textCols[0].index : undefined;
+  const before = rows.length;
   if (labelColumn !== undefined) rows = rows.filter((r) => !SUMMARY_ROW.test((r[labelColumn] ?? "").trim()));
-  return { hasHeader, columns, rows, labelColumn, numericColumns: columns.filter((c) => c.numeric).map((c) => c.index) };
+  return {
+    hasHeader,
+    fileColumns: block.columns,
+    report: { preambleRows: block.preambleRows, footerRows: block.footerRows, emptyColumns: block.emptyColumns, summaryRows: before - rows.length },
+    columns,
+    rows,
+    labelColumn,
+    numericColumns: columns.filter((c) => c.numeric).map((c) => c.index),
+  };
 }
 
 /** Tidies a column header, including FlowJo statistic headers such as "Lymphocytes/Live | Freq. of Parent (%)". */
@@ -141,6 +203,8 @@ export function stripShared(labels: string[]): string[] {
 
 /** The group a sample belongs to when names differ only by a replicate number: "WT 1", "WT-2", "WT (3)", "WT rep2". */
 export function replicateGroup(label: string): string {
+  // Plate wells (A01, H12) are names, not replicate numbers.
+  if (/^[A-P]\d{1,2}$/i.test(label.trim())) return label;
   const g = label.replace(/[\s_-]*(\(\d{1,2}\)|(rep|replicate|r|#)\s*\d{1,2}|\d{1,2})$/i, "").trim();
   return g || label;
 }
@@ -193,7 +257,7 @@ const tid = (seed: string, i: number) => `${seed}-${i}`;
 
 /** Rebuilds the table from the original file and the recipe. Deterministic: same file and recipe, same table. */
 export function applyRecipe(source: SourceFile, recipe: ImportRecipe, tableId: string, name: string): BuiltImport {
-  const sum = summarize(source.text);
+  const sum = summarize(source.text, !!recipe.transpose);
   const col = (i: number) => sum.columns[i];
   if (recipe.shape === "xy") {
     const xi = recipe.xColumn ?? sum.numericColumns[0];
@@ -227,7 +291,8 @@ export function applyRecipe(source: SourceFile, recipe: ImportRecipe, tableId: s
     });
     groups = [...byName].map(([n, values]) => ({ name: n, values }));
   }
-  groups = groups.filter((g) => g.name && !recipe.exclude.includes(g.name));
+  // Groups with no values at all (empty wells, blank columns) are left out.
+  groups = groups.filter((g) => g.name && !recipe.exclude.includes(g.name) && g.values.some((v) => v !== null));
   // Order: control first, then the recipe's order, then file order.
   const rank = (n: string) => (n === recipe.control ? -1 : recipe.order.includes(n) ? recipe.order.indexOf(n) : recipe.order.length + groups.findIndex((g) => g.name === n));
   groups.sort((a, b) => rank(a.name) - rank(b.name));
@@ -255,7 +320,7 @@ export interface Proposal {
   why: string;
 }
 
-const base = (p: Partial<ImportRecipe> & Pick<ImportRecipe, "shape" | "valueColumns" | "graphKind">): ImportRecipe => ({
+const baseRecipe = (p: Partial<ImportRecipe> & Pick<ImportRecipe, "shape" | "valueColumns" | "graphKind">): ImportRecipe => ({
   mergeReplicates: true,
   cleanLabels: true,
   renames: [],
@@ -271,10 +336,36 @@ const base = (p: Partial<ImportRecipe> & Pick<ImportRecipe, "shape" | "valueColu
  * file gets one proposal and an ambiguous one gets up to three.
  */
 export function proposeRecipes(source: SourceFile): Proposal[] {
-  const sum = summarize(source.text);
+  const plain = summarize(source.text);
+  // A file with a header and only one or two rows of values across many columns is laid out
+  // sideways (plate readers often write one row of well values). Read it turned on its side.
+  if (plain.hasHeader && plain.rows.length <= 2 && plain.columns.length >= 3) {
+    const side = summarize(source.text, true);
+    if (side.numericColumns.length && side.labelColumn !== undefined)
+      return proposeFrom(source, side, true).map((p) => ({ ...p, why: `${p.why} The file lists samples across its columns, so it is read turned on its side.` }));
+  }
+  return proposeFrom(source, plain, false);
+}
+
+/** Suggests a graph type from group sizes: every point for small groups, boxes or violins for large ones. */
+export function suggestKind(source: SourceFile, r: ImportRecipe): ImportRecipe["graphKind"] {
+  if (r.shape === "xy" || r.graphKind === "heatmap") return r.graphKind;
+  try {
+    const t = applyRecipe(source, r, "probe", "probe").table;
+    if (t.kind !== "column") return r.graphKind;
+    const sizes = t.columns.map((c) => c.values.filter((v) => v !== null).length).sort((a, b) => a - b);
+    const median = sizes[Math.floor(sizes.length / 2)] ?? 0;
+    return median >= 20 ? "violin" : median >= 10 ? "box" : median <= 1 ? "bar" : "scatter";
+  } catch {
+    return r.graphKind;
+  }
+}
+
+function proposeFrom(source: SourceFile, sum: CsvSummary, transpose: boolean): Proposal[] {
   const nums = sum.numericColumns;
   const out: Proposal[] = [];
   if (!nums.length) return out;
+  const base = (p: Parameters<typeof baseRecipe>[0]) => baseRecipe({ ...p, ...(transpose ? { transpose: true } : {}) });
   const label = (i: number) => sum.columns[i].label;
   const groupsOf = (r: ImportRecipe) => applyRecipe(source, { ...r, control: undefined }, "probe", "probe").groups;
   const withControl = (r: ImportRecipe) => ({ ...r, control: guessControl(groupsOf(r)) });
@@ -300,5 +391,5 @@ export function proposeRecipes(source: SourceFile): Proposal[] {
     if (nums.length > 1 && ascending)
       out.push({ recipe: base({ shape: "xy", xColumn: nums[0], valueColumns: nums.slice(1), graphKind: "xy", xTitle: label(nums[0]) }), title: `${label(nums[0])} as X`, why: "The first column rises steadily, so it may be a dose or time, with the other columns as Y." });
   }
-  return out.slice(0, 3);
+  return out.slice(0, 3).map((p) => ({ ...p, recipe: { ...p.recipe, graphKind: suggestKind(source, p.recipe) } }));
 }

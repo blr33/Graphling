@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { summarize, type DataTable, type SourceFile } from "@graphling/plot";
+import { parseDelimited, proposeRecipes, summarize, toNumber, type DataTable, type SourceFile } from "@graphling/plot";
+import { Preview } from "./ImportDialog";
 import { AI_MODEL, saveAi, type AiSettings } from "../ai";
 
 /** Reads dropped or chosen files as text. Only CSV, TSV and TXT are accepted; others are reported. */
@@ -42,42 +43,117 @@ export function DropBox(props: { onFiles: (files: FileList) => void }) {
   );
 }
 
-/** The original file, read only, with the versions (tables) made from it. */
-export function SourceView(props: { source: SourceFile; versions: DataTable[]; onOpen: (tableId: string) => void; onNewVersion: () => void }) {
+const fmt = (v: number) => (Math.abs(v) >= 1e5 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(2) : String(Math.round(v * 1000) / 1000));
+
+/**
+ * A dropped file, opened as a table to inspect before any graph is made: the cleaned
+ * data block, what each column holds, what was left out, and suggested graphs to start from.
+ */
+export function SourceView(props: { source: SourceFile; versions: DataTable[]; style?: string; onOpen: (tableId: string) => void; onMakeGraph: (pick: number | "custom") => void }) {
   const { source } = props;
-  const sum = useMemo(() => summarize(source.text), [source]);
-  const shown = sum.rows.slice(0, 200);
+  const proposals = useMemo(() => proposeRecipes(source), [source]);
+  const sideways = !!proposals[0]?.recipe.transpose;
+  const [turned, setTurned] = useState(sideways);
+  const [raw, setRaw] = useState(false);
+  const sum = useMemo(() => summarize(source.text, turned), [source, turned]);
+  const rawRows = useMemo(() => (raw ? parseDelimited(source.text).slice(0, 300) : []), [raw, source]);
+  const shown = sum.rows.slice(0, 500);
+  const r = sum.report;
+  const left: string[] = [];
+  if (r.preambleRows) left.push(`${r.preambleRows} line${r.preambleRows > 1 ? "s" : ""} above the table`);
+  if (r.footerRows) left.push(`${r.footerRows} line${r.footerRows > 1 ? "s" : ""} below it`);
+  if (r.emptyColumns) left.push(`${r.emptyColumns} empty column${r.emptyColumns > 1 ? "s" : ""}`);
+  if (r.summaryRows) left.push(`${r.summaryRows} summary row${r.summaryRows > 1 ? "s" : ""} (mean, SD)`);
+  const colInfo = (i: number) => {
+    const c = sum.columns[i];
+    const vals = sum.rows.map((row) => toNumber(row[i])).filter((v): v is number => v !== null);
+    const empty = sum.rows.filter((row) => !(row[i] ?? "").trim()).length;
+    if (c.numeric && vals.length) return `numbers, ${vals.length} values, ${fmt(Math.min(...vals))} to ${fmt(Math.max(...vals))}${empty ? `, ${empty} blank` : ""}`;
+    const distinct = new Set(sum.rows.map((row) => (row[i] ?? "").trim()).filter(Boolean)).size;
+    return `text, ${distinct} different${empty ? `, ${empty} blank` : ""}`;
+  };
   return (
     <div className="source-view">
       <div className="main-head">
         <h2>{source.name}</h2>
         <span className="tag">original, unchanged</span>
-        <button className="primary" onClick={props.onNewVersion}>New version…</button>
       </div>
-      <p className="note">Imported {new Date(source.importedAt).toLocaleString()}. Each version below is a different way of reading this file. Edit a version's import to change it; the file itself never changes.</p>
-      <h4>Versions</h4>
-      <ul className="versions">
-        {props.versions.map((t) => (
-          <li key={t.id}>
-            <button className="link" onClick={() => props.onOpen(t.id)}>{t.name}</button>
-            <span className="note"> {describe(t)}</span>
-          </li>
+      <p className="note">
+        {sum.rows.length} row{sum.rows.length === 1 ? "" : "s"} × {sum.columns.length} column{sum.columns.length === 1 ? "" : "s"}, {sum.numericColumns.length} with numbers
+        {sum.labelColumn !== undefined ? `; sample names in “${sum.columns[sum.labelColumn].header}”` : ""}.
+        {left.length ? ` Left out: ${left.join(", ")}.` : ""} Check the table below, then pick a graph to start from. Nothing is graphed until you choose.
+      </p>
+
+      <h4>Suggested graphs</h4>
+      <div className="proposal-row suggestions">
+        {proposals.map((p, i) => (
+          <button key={i} className="proposal" onClick={() => props.onMakeGraph(i)}>
+            <Preview src={source} recipe={p.recipe} style={props.style} />
+            <strong>{p.title}</strong>
+            <span>{p.why}</span>
+          </button>
         ))}
-        {!props.versions.length && <li className="note">None yet.</li>}
-      </ul>
-      <h4>File contents{sum.rows.length > shown.length ? ` (first ${shown.length} of ${sum.rows.length} rows)` : ""}</h4>
-      <div className="grid-wrap">
-        <table className="grid raw">
-          <thead>
-            <tr>{sum.columns.map((c) => <th key={c.index} className={c.numeric ? "numeric" : ""} title={c.numeric ? "Numbers" : "Text"}>{c.header}</th>)}</tr>
-          </thead>
-          <tbody>
-            {shown.map((r, i) => (
-              <tr key={i}>{sum.columns.map((c) => <td key={c.index}>{r[c.index] ?? ""}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
+        <button className="proposal custom" onClick={() => props.onMakeGraph("custom")}>
+          <div className="thumb custom-thumb">✎</div>
+          <strong>{proposals.length ? "Something else" : "Set it up myself"}</strong>
+          <span>Choose the columns, graph type and groups yourself.</span>
+        </button>
+        {!proposals.length && <p className="error">No column in this file holds numbers, so there is nothing to graph yet.</p>}
       </div>
+
+      {props.versions.length > 0 && (
+        <>
+          <h4>Graphs made from this file</h4>
+          <ul className="versions">
+            {props.versions.map((t) => (
+              <li key={t.id}>
+                <button className="link" onClick={() => props.onOpen(t.id)}>{t.name}</button>
+                <span className="note"> {describe(t)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <div className="data-head">
+        <h4>Data{sum.rows.length > shown.length ? ` (first ${shown.length} of ${sum.rows.length} rows)` : ""}</h4>
+        <label className="check"><input type="checkbox" checked={turned} onChange={(e) => setTurned(e.target.checked)} /> Turn on its side</label>
+        <label className="check"><input type="checkbox" checked={raw} onChange={(e) => setRaw(e.target.checked)} /> Show the file exactly as written</label>
+      </div>
+      {raw ? (
+        <div className="grid-wrap">
+          <table className="grid raw">
+            <tbody>
+              {rawRows.map((row, i) => (
+                <tr key={i}><td className="rownum">{i + 1}</td>{row.map((c, j) => <td key={j}>{c}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="grid-wrap">
+          <table className="grid raw inspect">
+            <thead>
+              <tr>
+                <th className="rownum" />
+                {sum.columns.map((c) => <th key={c.index} className={c.numeric ? "numeric" : "text"}>{c.label}</th>)}
+              </tr>
+              <tr className="col-types">
+                <th className="rownum" />
+                {sum.columns.map((c) => <th key={c.index} className={c.numeric ? "numeric" : "text"}>{colInfo(c.index)}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((row, i) => (
+                <tr key={i}>
+                  <td className="rownum">{i + 1}</td>
+                  {sum.columns.map((c) => <td key={c.index} className={c.numeric ? "num" : ""}>{row[c.index] ?? ""}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

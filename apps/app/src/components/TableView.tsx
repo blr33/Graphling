@@ -70,12 +70,21 @@ function NumCell(props: { value: Cell | undefined; onCommit: (v: Cell) => void; 
 
 const ensureLen = (arr: Cell[], n: number) => (arr.length >= n ? arr : [...arr, ...Array.from({ length: n - arr.length }, () => null)]);
 
-export function TableView(props: { table: DataTable; update: Update }) {
-  return props.table.kind === "column" ? <ColumnGrid table={props.table} update={props.update} /> : <XYGrid table={props.table} update={props.update} />;
+/** `fixed`: a read-only view of imported data, showing only the rows and columns that hold data. */
+export function TableView(props: { table: DataTable; update: Update; fixed?: boolean }) {
+  return props.table.kind === "column" ? <ColumnGrid table={props.table} update={props.update} fixed={props.fixed} /> : <XYGrid table={props.table} update={props.update} fixed={props.fixed} />;
 }
 
-function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
-  const rows = Math.max(10, ...table.columns.map((c) => c.values.length)) + 1;
+/** Index after the last row that holds a value or a row title. */
+const usedRows = (cols: Cell[][], titles: string[] = []) => {
+  let n = Math.max(0, ...cols.map((v) => v.length), titles.length);
+  while (n > 0 && cols.every((v) => v[n - 1] === null || v[n - 1] === undefined) && !titles[n - 1]) n--;
+  return n;
+};
+
+function ColumnGrid({ table, update, fixed }: { table: ColumnTable; update: Update; fixed?: boolean }) {
+  const rows = fixed ? Math.max(1, usedRows(table.columns.map((c) => c.values), table.rowNames)) : Math.max(10, ...table.columns.map((c) => c.values.length)) + 1;
+  const showTitles = !fixed || !!table.rowNames?.some(Boolean);
   const set = (ci: number, ri: number, v: Cell) =>
     update((t) => {
       const tt = t as ColumnTable;
@@ -127,7 +136,7 @@ function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
         <thead>
           <tr>
             <th className="rownum" />
-            <th className="rowtitle" title="Optional row titles. Heat maps use them as row labels.">Row title</th>
+            {showTitles && <th className="rowtitle" title="Optional row titles. Heat maps use them as row labels.">Row title</th>}
             {table.columns.map((c, ci) => (
               <th key={c.id} className={table.controlId === c.id ? "control" : ""}>
                 <div className="colhead">
@@ -140,7 +149,7 @@ function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
               </th>
             ))}
             <th className="addcol">
-              <button onClick={add}>+ Column</button>
+              {!fixed && <button onClick={add}>+ Column</button>}
             </th>
           </tr>
         </thead>
@@ -148,7 +157,7 @@ function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
           {Array.from({ length: rows }, (_, ri) => (
             <tr key={ri}>
               <td className="rownum">{ri + 1}</td>
-              <td className="rowtitle"><input value={table.rowNames?.[ri] ?? ""} onChange={(e) => setRowName(ri, e.target.value)} aria-label={`Row ${ri + 1} title`} /></td>
+              {showTitles && <td className="rowtitle"><input value={table.rowNames?.[ri] ?? ""} onChange={(e) => setRowName(ri, e.target.value)} aria-label={`Row ${ri + 1} title`} /></td>}
               {table.columns.map((c, ci) => (
                 <NumCell key={c.id} col={ci} row={ri} value={c.values[ri]} onCommit={(v) => set(ci, ri, v)} onPaste={(b) => paste(ci, ri, b)} />
               ))}
@@ -157,13 +166,13 @@ function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
           ))}
         </tbody>
       </table>
-      <p className="hint">Type or paste values (from Excel too). Paste a block with a title row to name the columns. Tick “Control” to mark the control group.</p>
+      {!fixed && <p className="hint">Type or paste values (from Excel too). Paste a block with a title row to name the columns. Tick “Control” to mark the control group.</p>}
     </div>
   );
 }
 
-function XYGrid({ table, update }: { table: XYTable; update: Update }) {
-  const rows = Math.max(10, table.x.length, ...table.datasets.flatMap((d) => d.values.map((v) => v.length))) + 1;
+function XYGrid({ table, update, fixed }: { table: XYTable; update: Update; fixed?: boolean }) {
+  const rows = fixed ? Math.max(1, usedRows([table.x, ...table.datasets.flatMap((d) => d.values)])) : Math.max(10, table.x.length, ...table.datasets.flatMap((d) => d.values.map((v) => v.length))) + 1;
   const R = table.replicates;
   // Flattened columns: 0 is X, then each data set's replicates.
   const get = (col: number, row: number): Cell | undefined => {
@@ -231,7 +240,7 @@ function XYGrid({ table, update }: { table: XYTable; update: Update }) {
           ))}
         </tbody>
       </table>
-      <p className="hint">X values for dose-response curves should be log10 of concentration (for example −7 for 100 nM). Replicates go side by side.</p>
+      {!fixed && <p className="hint">X values for dose-response curves should be log10 of concentration (for example −7 for 100 nM). Replicates go side by side.</p>}
     </div>
   );
 }

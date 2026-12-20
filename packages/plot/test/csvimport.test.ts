@@ -62,3 +62,38 @@ describe("CSV import", () => {
     expect(xy.map((p) => p.recipe.shape)).toEqual(["columns", "xy"]);
   });
 });
+
+describe("cleaning messy files", () => {
+  it("skips preamble and footer lines and empty columns", () => {
+    const text = [
+      "Plate reader export,,,,,",
+      "Date,2026-12-19,,,,",
+      ",,,,,",
+      "Sample,Signal,Background,,,",
+      "DMSO,10,1,,,",
+      "Drug,20,1.5,,,",
+      "DMSO,11,1.1,,,",
+      ",,,,,",
+      "Exported by software v2,,,,,",
+    ].join("\n");
+    const s = summarize(text);
+    expect(s.columns.map((c) => c.header)).toEqual(["Sample", "Signal", "Background"]);
+    expect(s.rows).toHaveLength(3);
+    expect(s.report.preambleRows).toBe(2);
+    expect(s.report.footerRows).toBe(1);
+    expect(s.report.emptyColumns).toBe(3);
+  });
+  it("reads a one-row file of well values on its side and suggests a bar graph", () => {
+    const text = "A01,A02,A03,A04,A05\n38.1,0,1,,12.9\n";
+    const props = proposeRecipes({ id: "s", name: "q.csv", text, importedAt: "" });
+    expect(props[0].recipe.transpose).toBe(true);
+    expect(props[0].recipe.graphKind).toBe("bar");
+    const built = applyRecipe({ id: "s", name: "q.csv", text, importedAt: "" }, props[0].recipe, "t", "t");
+    expect(built.groups).toEqual(["A01", "A02", "A03", "A05"]);
+  });
+  it("suggests box plots for large groups", () => {
+    const rows = Array.from({ length: 30 }, (_, i) => `${i % 2 ? "WT" : "KO"},${i}`);
+    const props = proposeRecipes({ id: "s", name: "b.csv", text: ["Genotype,Value", ...rows].join("\n"), importedAt: "" });
+    expect(props[0].recipe.graphKind).toBe("box");
+  });
+});

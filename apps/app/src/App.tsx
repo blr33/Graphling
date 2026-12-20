@@ -71,7 +71,7 @@ export function App() {
   const [layoutSel, setLayoutSel] = useState<string[]>([]);
   const [lastOf, setLastOf] = useState<Partial<Record<Kind, string>>>({});
   // Import window: a file (new or already in the project), and the version being edited, if any.
-  const [importing, setImporting] = useState<{ source: SourceFile; tableId?: string; queue: SourceFile[] } | null>(null);
+  const [importing, setImporting] = useState<{ source: SourceFile; tableId?: string; queue: SourceFile[]; pick?: number | "custom" } | null>(null);
   const [ai, setAi] = useState<AiSettings>(loadAi);
   const [aiSettings, setAiSettings] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -273,12 +273,19 @@ export function App() {
     }
   };
 
-  /** Files dropped or chosen: each opens the import window in turn. */
+  /** Files dropped or chosen are added under Files and opened as tables to inspect. No graph is made until one is chosen. */
   const importFiles = async (files: FileList | File[]) => {
     const { ok, skipped } = await readDataFiles(files);
     if (skipped.length) setMessage(`Skipped ${skipped.join(", ")}: Graphling imports CSV, TSV and TXT files. Export FCS data from FlowJo or similar as CSV first.`);
-    const sources: SourceFile[] = ok.map((f) => ({ id: uid("s"), name: f.name, text: f.text, importedAt: new Date().toISOString() }));
-    if (sources.length) setImporting({ source: sources[0], queue: sources.slice(1) });
+    const added: SourceFile[] = ok.map((f) => ({ id: uid("s"), name: f.name, text: f.text, importedAt: new Date().toISOString() }));
+    if (!added.length) return;
+    const base = start === "project" && !project.tables.length && !project.sources?.length ? emptyProject() : project;
+    const next = { ...base, sources: [...(base.sources ?? []), ...added] };
+    if (base === project) update(() => next);
+    else replace(next);
+    setStart(null);
+    setSel({ type: "source", id: added[0].id });
+    if (added.length > 1) setMessage(`Added ${added.length} files under Files. Each opens as a table to check before graphing.`);
   };
 
   const applyImport = (r: ImportRecipe) => {
@@ -289,10 +296,8 @@ export function App() {
       const g = project.graphs.find((x) => x.tableId === tableId);
       if (g) setSel({ type: "graph", id: g.id });
     } else {
-      const base = start === "project" && !project.tables.length ? emptyProject() : project;
-      const out = addVersion(base, source, r, uid("t"));
-      if (base === project) update(() => out.project);
-      else replace(out.project);
+      const out = addVersion(project, source, r, uid("t"));
+      update(() => out.project);
       setSel({ type: "graph", id: out.graphId });
       setStart(null);
     }
@@ -305,29 +310,46 @@ export function App() {
   };
 
   // Files can be dropped anywhere in the window, not only on the drop box.
+  // The "drop here" overlay shows only while files are being dragged over the window: it hides
+  // after any drop (the drop box stops the drop event, so this listens in the capture phase),
+  // when the drag ends or leaves, and on its own if no drag event arrives for a moment.
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const hide = () => {
+      if (timer) clearTimeout(timer);
+      setDragging(false);
+    };
     const over = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       setDragging(true);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setDragging(false), 400);
     };
     const leave = (e: DragEvent) => {
-      if (!e.relatedTarget) setDragging(false);
+      if (!e.relatedTarget) hide();
     };
+    const dropCapture = () => hide();
     const drop = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      setDragging(false);
       if (e.dataTransfer?.files.length) importFiles(e.dataTransfer.files);
     };
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
+    window.addEventListener("dragend", hide);
+    window.addEventListener("drop", dropCapture, true);
     window.addEventListener("drop", drop);
+    window.addEventListener("pointermove", hide);
     return () => {
+      if (timer) clearTimeout(timer);
       window.removeEventListener("dragover", over);
       window.removeEventListener("dragleave", leave);
+      window.removeEventListener("dragend", hide);
+      window.removeEventListener("drop", dropCapture, true);
       window.removeEventListener("drop", drop);
+      window.removeEventListener("pointermove", hide);
     };
   });
 
@@ -693,7 +715,7 @@ export function App() {
                     <button onClick={() => updateTable(currentTable.id)((t) => ({ ...t, import: undefined }))} title="Stop rebuilding from the file so the values can be edited by hand">Detach to edit values</button>
                   </div>
                   <fieldset className="readonly-grid" disabled>
-                    <TableView table={currentTable} update={updateTable(currentTable.id)} />
+                    <TableView table={currentTable} update={updateTable(currentTable.id)} fixed />
                   </fieldset>
                 </>
               ) : (
@@ -717,10 +739,11 @@ export function App() {
           )}
           {sel?.type === "source" && project.sources?.find((x) => x.id === sel.id) && (
             <SourceView
+              key={sel.id}
               source={project.sources!.find((x) => x.id === sel.id)!}
               versions={project.tables.filter((t) => t.import?.sourceId === sel.id)}
               onOpen={(id) => setSel({ type: "table", id })}
-              onNewVersion={() => setImporting({ source: project.sources!.find((x) => x.id === sel.id)!, queue: [] })}
+              onMakeGraph={(pick) => setImporting({ source: project.sources!.find((x) => x.id === sel.id)!, queue: [], pick })}
             />
           )}
           {currentLayout && (
@@ -773,6 +796,7 @@ export function App() {
           key={importing.source.id + (importing.tableId ?? "")}
           source={importing.source}
           initial={importing.tableId ? project.tables.find((t) => t.id === importing.tableId)?.import?.recipe : undefined}
+          pick={importing.pick}
           ai={ai}
           onAiSettings={() => setAiSettings(true)}
           assistantOpen={assistantOpen}

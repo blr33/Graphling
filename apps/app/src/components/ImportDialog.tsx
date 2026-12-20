@@ -9,7 +9,7 @@ const KINDS: [ImportRecipe["graphKind"], string][] = [["scatter", "Dot plot"], [
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 /** Draws the graph a recipe would make, for the previews. */
-function Preview({ src, recipe, style }: { src: SourceFile; recipe: ImportRecipe; style?: string }) {
+export function Preview({ src, recipe, style }: { src: SourceFile; recipe: ImportRecipe; style?: string }) {
   const svg = useMemo(() => {
     try {
       const { table } = applyRecipe(src, recipe, "preview", "Preview");
@@ -32,6 +32,8 @@ interface Props {
   source: SourceFile;
   /** When editing an existing version, its current recipe. */
   initial?: ImportRecipe;
+  /** Which suggestion to start from (chosen in the file view), or "custom". */
+  pick?: number | "custom";
   style?: string;
   ai: AiSettings;
   onAiSettings: () => void;
@@ -48,12 +50,14 @@ interface Props {
  */
 export function ImportDialog(p: Props) {
   const { source } = p;
-  const sum = useMemo(() => summarize(source.text), [source]);
+  const sum0 = useMemo(() => summarize(source.text), [source]);
   const proposals = useMemo(() => proposeRecipes(source), [source]);
-  const [picked, setPicked] = useState<number | "custom">(p.initial ? "custom" : 0);
-  const [history, setHistory] = useState<ImportRecipe[]>([p.initial ?? proposals[0]?.recipe ?? fallback(sum)]);
+  const startAt = p.initial ? "custom" : p.pick ?? 0;
+  const [picked, setPicked] = useState<number | "custom">(startAt);
+  const [history, setHistory] = useState<ImportRecipe[]>([p.initial ?? (typeof startAt === "number" ? proposals[startAt]?.recipe : undefined) ?? proposals[0]?.recipe ?? fallback(sum0)]);
   const [at, setAt] = useState(0);
   const recipe = history[at];
+  const sum = useMemo(() => summarize(source.text, !!recipe.transpose), [source, recipe.transpose]);
   const built = useMemo(() => {
     try {
       return applyRecipe(source, recipe, "preview", "Preview");
@@ -71,7 +75,7 @@ export function ImportDialog(p: Props) {
   const patch = (x: Partial<ImportRecipe>) => set({ ...recipe, ...x });
   const pick = (i: number) => {
     setPicked(i);
-    set({ ...proposals[i].recipe, graphKind: proposals[i].recipe.shape === "xy" ? "xy" : recipe.graphKind === "xy" ? "scatter" : recipe.graphKind });
+    set(proposals[i].recipe);
   };
 
   const rename = (from: string, to: string) => {
@@ -115,7 +119,7 @@ export function ImportDialog(p: Props) {
         <div className="proposal-row">
           {proposals.map((pr, i) => (
             <button key={i} className={`proposal ${picked === i ? "selected" : ""}`} onClick={() => pick(i)}>
-              <Preview src={source} recipe={picked === i ? recipe : { ...pr.recipe, graphKind: pr.recipe.shape === "xy" ? "xy" : recipe.graphKind === "xy" ? "scatter" : recipe.graphKind }} style={p.style} />
+              <Preview src={source} recipe={picked === i ? recipe : pr.recipe} style={p.style} />
               <strong>{proposals.length > 1 ? `${i + 1}. ` : ""}{pr.title}</strong>
               <span>{pr.why}</span>
             </button>
@@ -156,6 +160,27 @@ export function ImportDialog(p: Props) {
               <option value="columns">Each column is a group</option>
               <option value="xy">X and Y columns</option>
             </select>
+            <label className="check" title="For files that list samples across the columns, such as one row of well values">
+              <input
+                type="checkbox"
+                checked={!!recipe.transpose}
+                onChange={(e) => {
+                  const t = e.target.checked;
+                  const s2 = summarize(source.text, t);
+                  setPicked("custom");
+                  patch({
+                    transpose: t,
+                    shape: s2.labelColumn !== undefined ? "rows" : "columns",
+                    labelColumn: s2.labelColumn,
+                    valueColumns: s2.labelColumn !== undefined ? s2.numericColumns.slice(0, 1) : s2.numericColumns,
+                    xColumn: undefined,
+                    graphKind: recipe.graphKind === "xy" ? "scatter" : recipe.graphKind,
+                    yTitle: s2.labelColumn !== undefined && s2.numericColumns.length ? s2.columns[s2.numericColumns[0]].label : recipe.yTitle,
+                  });
+                }}
+              />{" "}
+              Turn the file on its side (samples are across the columns)
+            </label>
 
             {recipe.shape === "rows" && (
               <>

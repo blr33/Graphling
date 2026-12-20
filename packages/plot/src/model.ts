@@ -52,6 +52,8 @@ export interface ImportRecipe {
    * "xy": one numeric column is X and the others are Y data sets.
    */
   shape: "columns" | "rows" | "xy";
+  /** Swap rows and columns before reading (for files laid out sideways, such as one row of well values). */
+  transpose?: boolean;
   /** columns: the groups; rows: one value column; xy: the Y columns (indexes into the file's columns). */
   valueColumns: number[];
   /** rows: the column holding each sample's label. */
