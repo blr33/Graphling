@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { parseDelimited, proposeRecipes, summarize, toNumber, type DataTable, type SourceFile } from "@graphling/plot";
+import { findPlates, parseDelimited, plateCsv, proposeRecipes, summarize, toNumber, type DataTable, type SourceFile } from "@graphling/plot";
 import { Preview } from "./ImportDialog";
 import { AI_MODEL, saveAi, type AiSettings } from "../ai";
 
@@ -55,7 +55,9 @@ export function SourceView(props: { source: SourceFile; versions: DataTable[]; s
   const sideways = !!proposals[0]?.recipe.transpose;
   const [turned, setTurned] = useState(sideways);
   const [raw, setRaw] = useState(false);
-  const sum = useMemo(() => summarize(source.text, turned), [source, turned]);
+  // Plate-reader files show their first plate grid as the table to inspect.
+  const plates = useMemo(() => findPlates(source.text), [source]);
+  const sum = useMemo(() => summarize(plates.reads.length ? plateCsv(plates.reads[0]) : source.text, turned), [source, turned, plates]);
   const rawRows = useMemo(() => (raw ? parseDelimited(source.text).slice(0, 300) : []), [raw, source]);
   const shown = sum.rows.slice(0, 500);
   const r = sum.report;
@@ -81,7 +83,11 @@ export function SourceView(props: { source: SourceFile; versions: DataTable[]; s
       <p className="note">
         {sum.rows.length} row{sum.rows.length === 1 ? "" : "s"} × {sum.columns.length} column{sum.columns.length === 1 ? "" : "s"}, {sum.numericColumns.length} with numbers
         {sum.labelColumn !== undefined ? `; sample names in “${sum.columns[sum.labelColumn].header}”` : ""}.
-        {left.length ? ` Left out: ${left.join(", ")}.` : ""} Check the table below, then pick a graph to start from. Nothing is graphed until you choose.
+        {left.length && !plates.reads.length ? ` Left out: ${left.join(", ")}.` : ""}
+        {plates.reads.length
+          ? ` ${plates.instrument ?? "Plate-reader"} file with ${plates.reads.length} plate read${plates.reads.length > 1 ? "s" : ""} (${plates.reads.map((r) => r.name).join("; ")}); the first is shown.${plates.reads.some((r) => r.overflow.length) ? ` Overflow wells are blank: ${plates.reads.flatMap((r) => r.overflow.map((w) => `${w} in ${r.name}`)).join(", ")}.` : ""}`
+          : ""}{" "}
+        Check the table below, then pick a graph to start from. Nothing is graphed until you choose.
       </p>
 
       <h4>Suggested graphs</h4>

@@ -9,3 +9,4 @@ export * from "./validate";
 export * from "./csvimport";
 export * from "./exclusions";
 export * from "./prismfile";
+export * from "./plates";

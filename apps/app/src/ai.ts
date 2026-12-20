@@ -6,7 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { summarize, type ImportRecipe, type SourceFile } from "@graphling/plot";
+import { recipeText, summarize, type ImportRecipe, type SourceFile } from "@graphling/plot";
 
 const KEY = "graphling-ai";
 export const AI_MODEL = "claude-opus-5-5";
@@ -34,7 +34,7 @@ export function saveAi(s: AiSettings) {
 
 /** Exactly what will be sent, so it can be shown to the user before sending. */
 export function buildPayload(src: SourceFile, recipe: ImportRecipe, groups: string[], request: string, sendValues: boolean) {
-  const sum = summarize(src.text, !!recipe.transpose);
+  const sum = summarize(recipeText(src, recipe), !!recipe.transpose);
   const labels = sum.labelColumn === undefined ? [] : [...new Set(sum.rows.map((r) => r[sum.labelColumn!] ?? ""))].slice(0, 200);
   return {
     file: src.name,
@@ -112,7 +112,7 @@ export async function askAssistant(settings: AiSettings, src: SourceFile, recipe
 
 /** Keeps only column indexes that exist and colours that are hex codes; records the request. */
 function checkRecipe(o: z.infer<typeof Recipe>, src: SourceFile, prev: ImportRecipe, request: string): ImportRecipe {
-  const n = summarize(src.text, !!prev.transpose).columns.length;
+  const n = summarize(recipeText(src, prev), !!prev.transpose).columns.length;
   const ok = (i: number | null | undefined) => (typeof i === "number" && i >= 0 && i < n ? i : undefined);
   const cols = o.valueColumns.filter((i) => ok(i) !== undefined);
   return {

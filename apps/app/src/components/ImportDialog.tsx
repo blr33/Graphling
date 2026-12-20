@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { applyRecipe, newGraph, proposeRecipes, renderGraph, summarize, type ImportRecipe, type SourceFile } from "@graphling/plot";
+import { applyRecipe, findPlates, newGraph, proposeRecipes, recipeText, renderGraph, summarize, type ImportRecipe, type SourceFile } from "@graphling/plot";
 import type { AiSettings } from "../ai";
 import { AssistantDock } from "./AssistantDock";
 import { runAnalysis } from "../analysis";
@@ -57,7 +57,8 @@ export function ImportDialog(p: Props) {
   const [history, setHistory] = useState<ImportRecipe[]>([p.initial ?? (typeof startAt === "number" ? proposals[startAt]?.recipe : undefined) ?? proposals[0]?.recipe ?? fallback(sum0)]);
   const [at, setAt] = useState(0);
   const recipe = history[at];
-  const sum = useMemo(() => summarize(source.text, !!recipe.transpose), [source, recipe.transpose]);
+  const sum = useMemo(() => summarize(recipeText(source, recipe), !!recipe.transpose), [source, recipe.transpose, recipe.plateRead]);
+  const plateReads = useMemo(() => findPlates(source.text).reads, [source]);
   const built = useMemo(() => {
     try {
       return applyRecipe(source, recipe, "preview", "Preview");
@@ -132,6 +133,16 @@ export function ImportDialog(p: Props) {
         </div>
 
         <div className="import-edit">
+          {plateReads.length > 1 && recipe.plateRead !== undefined && (
+            <section>
+              <h4>Plate read</h4>
+              <select value={recipe.plateRead} onChange={(e) => patch({ plateRead: Number(e.target.value), renames: [], exclude: [], order: [], control: undefined })} aria-label="Plate read">
+                {plateReads.map((r, i) => (
+                  <option key={i} value={i}>{r.name}</option>
+                ))}
+              </select>
+            </section>
+          )}
           <section>
             <h4>Graph type</h4>
             <div className="seg small">
@@ -166,7 +177,7 @@ export function ImportDialog(p: Props) {
                 checked={!!recipe.transpose}
                 onChange={(e) => {
                   const t = e.target.checked;
-                  const s2 = summarize(source.text, t);
+                  const s2 = summarize(recipeText(source, recipe), t);
                   setPicked("custom");
                   patch({
                     transpose: t,

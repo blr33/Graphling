@@ -67,6 +67,8 @@ export interface ImportRecipe {
    * "xy": one numeric column is X and the others are Y data sets.
    */
   shape: "columns" | "rows" | "xy";
+  /** Plate-reader files: which plate grid (read) in the file to use, counting from 0. */
+  plateRead?: number;
   /** Swap rows and columns before reading (for files laid out sideways, such as one row of well values). */
   transpose?: boolean;
   /** columns: the groups; rows: one value column; xy: the Y columns (indexes into the file's columns). */

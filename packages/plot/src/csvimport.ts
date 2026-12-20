@@ -2,6 +2,14 @@
 // control, and propose a few ways to graph the data. The file itself is never
 // changed; every choice is stored in an ImportRecipe that rebuilds the table.
 import type { Cell, ColumnTable, DataTable, ImportRecipe, SourceFile, XYTable } from "./model";
+import { findPlates, plateCsv } from "./plates";
+
+/** The text a recipe reads: the whole file, or one plate grid from a plate-reader file. */
+export function recipeText(source: SourceFile, recipe: Pick<ImportRecipe, "plateRead">): string {
+  if (recipe.plateRead === undefined) return source.text;
+  const read = findPlates(source.text).reads[recipe.plateRead];
+  return read ? plateCsv(read) : source.text;
+}
 
 /** Splits CSV, TSV or semicolon-separated text into rows of cells. Handles quoted cells. */
 export function parseDelimited(text: string, keepBlank = false): string[][] {
@@ -257,7 +265,7 @@ const tid = (seed: string, i: number) => `${seed}-${i}`;
 
 /** Rebuilds the table from the original file and the recipe. Deterministic: same file and recipe, same table. */
 export function applyRecipe(source: SourceFile, recipe: ImportRecipe, tableId: string, name: string): BuiltImport {
-  const sum = summarize(source.text, !!recipe.transpose);
+  const sum = summarize(recipeText(source, recipe), !!recipe.transpose);
   const col = (i: number) => sum.columns[i];
   if (recipe.shape === "xy") {
     const xi = recipe.xColumn ?? sum.numericColumns[0];
@@ -336,6 +344,8 @@ const baseRecipe = (p: Partial<ImportRecipe> & Pick<ImportRecipe, "shape" | "val
  * file gets one proposal and an ambiguous one gets up to three.
  */
 export function proposeRecipes(source: SourceFile): Proposal[] {
+  const plates = findPlates(source.text);
+  if (plates.reads.length) return proposePlate(source, plates, 0);
   const plain = summarize(source.text);
   // A file with a header and only one or two rows of values across many columns is laid out
   // sideways (plate readers often write one row of well values). Read it turned on its side.
@@ -392,4 +402,23 @@ function proposeFrom(source: SourceFile, sum: CsvSummary, transpose: boolean): P
       out.push({ recipe: base({ shape: "xy", xColumn: nums[0], valueColumns: nums.slice(1), graphKind: "xy", xTitle: label(nums[0]) }), title: `${label(nums[0])} as X`, why: "The first column rises steadily, so it may be a dose or time, with the other columns as Y." });
   }
   return out.slice(0, 3).map((p) => ({ ...p, recipe: { ...p.recipe, graphKind: suggestKind(source, p.recipe) } }));
+}
+
+/** Readings of one plate grid: columns as groups, rows as groups, or a heat map of the plate. */
+export function proposePlate(source: SourceFile, plates: ReturnType<typeof findPlates>, read: number): Proposal[] {
+  const r = plates.reads[read];
+  const nCols = r.columns.length;
+  const what = `${plates.instrument ? `${plates.instrument} file` : "Plate-reader file"}, ${r.name}${plates.reads.length > 1 ? ` (read ${read + 1} of ${plates.reads.length}; choose another read below)` : ""}: ${r.rows.length} rows × ${nCols} columns.${
+    r.overflow.length ? ` Wells over the instrument's range (overflow) are left blank: ${r.overflow.join(", ")}.` : ""
+  }`;
+  const colSum = summarize(plateCsv(r));
+  const nums = colSum.numericColumns;
+  const rowSum = summarize(plateCsv(r), true);
+  const base = (p: Parameters<typeof baseRecipe>[0]) => baseRecipe({ ...p, plateRead: read, cleanLabels: false, mergeReplicates: false });
+  const out: Proposal[] = [
+    { recipe: base({ shape: "columns", valueColumns: nums, graphKind: "scatter" }), title: "Each plate column is a group", why: `${what} Replicates run down each column (A, B, C…).` },
+    { recipe: base({ shape: "columns", valueColumns: rowSum.numericColumns, transpose: true, graphKind: "scatter" }), title: "Each plate row is a group", why: `${what} Replicates run across each row (1, 2, 3…).` },
+    { recipe: base({ shape: "columns", labelColumn: 0, valueColumns: nums, graphKind: "heatmap", stats: "none" }), title: "Plate heat map", why: `${what} One coloured cell per well, laid out like the plate.` },
+  ];
+  return out.map((p) => (p.recipe.graphKind === "heatmap" ? p : { ...p, recipe: { ...p.recipe, graphKind: suggestKind(source, p.recipe) } }));
 }

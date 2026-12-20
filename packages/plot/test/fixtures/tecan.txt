@@ -1,0 +1,10 @@
+Application: Tecan i-control 2.0.10.0
+Device: Infinite 200Pro
+Mode: Absorbance
+Wavelength: 450 nm
+
+<>	1	2	3	4
+A	0.105	0.382	0.945	1.784
+B	0.109	0.391	0.962	1.812
+C	0.102	0.376	0.931	1.756
+D	0.107	0.388	0.954	1.798
