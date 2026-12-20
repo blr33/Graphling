@@ -26,7 +26,11 @@ Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the r
 
 - **Welcome window.** Table types down the left; on the right, a description of the chosen table, a picture of its layout and of the first graph, and its options (replicates, graph, journal style). Start with sample values or an empty table.
 - **Data tables.** Type or paste from Excel. Paste a block with a title row to name the columns. Tick **Control** above a column to mark the control group.
-- **Analyses, live-linked.** Descriptive statistics; unpaired, Welch's and paired t tests; Mann-Whitney; one-way ANOVA with Tukey's or Dunnett's comparisons; linear regression; four-parameter dose-response curves. Results update the moment the data change, and each result states its assumptions in plain English.
+- **Analyses, live-linked.** Descriptive statistics; unpaired, Welch's and paired t tests; Mann-Whitney; one-way ANOVA with Tukey's or Dunnett's comparisons; linear regression; nonlinear curve fitting. Results update the moment the data change, and each result states its assumptions in plain English.
+- **Curve fitting.** 19 models: dose-response (log agonist or inhibitor, three, four or five parameters, normalized, or X as concentration), Michaelis-Menten and substrate inhibition, one-site binding, one- and two-phase decay, association, exponential and logistic growth, Gaussian and quadratic. Confidence intervals by profile likelihood (asymmetric, and they say when the data do not bound a parameter) or asymptotic; weighting by 1/Y or 1/Y²; hold any parameter constant; global fits that share parameters between data sets; and comparisons by extra-sum-of-squares F test and AICc ("does the EC50 differ between compounds?", "four or five parameters?").
+- **Exclude values without deleting them.** Right-click a value (or Ctrl/⌘+E): it stays in the table, struck through, and is left out of graphs and analyses. A log under the table records each exclusion with its time and reason.
+- **Open Prism files.** Drop a `.pzfx` (Prism 5–9) or `.prism` (Prism 10) file to open its data tables, including Prism's excluded values. Prism's graphs and analyses are not read; anything that cannot be imported (summary-format error values, survival tables) is listed.
+- **Plate-reader files.** Exports from BioTek Gen5, SoftMax Pro, Tecan, BMG LABTECH and similar instruments are recognised: every plate read is found, overflow wells are blanked and named, and Graphling suggests plate columns as groups, plate rows as groups, or a heat map laid out like the plate.
 - **Import CSV files by dropping them in.** Drop files on the **Drop CSV files** box (top left) or anywhere in the window. Each file first opens as a table to inspect: Graphling finds the rectangular block of data (skipping instrument header lines, notes, empty columns and Mean/SD rows, and transposing sideways files such as one row of well values), labels each column as numbers or text with its range, and suggests graphs to start from. It finds the numeric columns, tidies sample names (drops `.fcs`, FlowJo "Specimen_001_" prefixes and underscores, pools replicates), spots a likely control (vehicle, DMSO, WT, beads, unstained), and proposes one to three readings side by side as live graphs. Change anything in the preview (graph type, measurement, names, order, control, colour) with undo, or set it up yourself. The original file is kept unchanged under **Files**; each graph made from it is a saved, editable version. FCS files must be exported from FlowJo (or similar) as CSV first.
 - **Optional AI assistant.** A chat button at the bottom right opens a small panel and minimises back out of the way. Ask in plain English ("make Beads the control in grey, drop the underscores"). It is off by default, uses your own Anthropic API key (kept on your computer), shows exactly what will be sent, and sends only column and sample names unless you allow the first rows of values.
 - **Graph types with pictures.** Dot plot, bar, box and whiskers, violin, heat map and XY, each with a thumbnail in the Format panel and in **Format → Graph type…**. Heat map cells can show the value and, beneath it, a percent of the row, column or total, or a fold change against the control column or the first row.
@@ -36,12 +40,14 @@ Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the r
   - Drag any bar's edge and **every bar** changes width together. Double-click the edge to type the width as a percent or in millimetres.
   - Drag the Y (or X) axis to rescale it; drag the corner to resize the graph.
   - Click a group to select it, Shift-click for more, double-click or Ctrl/⌘+A for all, then recolor them in one step. Clicking a palette recolors the whole graph.
-  - Significance brackets with asterisks come straight from the linked analysis, and an optional dashed line separates the control group.
+  - Significance brackets come straight from the linked analysis, with exact P values (or asterisks, or both). They stack themselves so that no bracket or label overlaps another or the data. An optional dashed line separates the control group.
+- **Copy style, paste style.** Edit → Copy style (Ctrl/⌘+Alt+C) and Paste style (Ctrl/⌘+Alt+V) give other graphs the same size, journal style, colours, error bars and tick sizes, so the panels of a figure match. Data, titles and axis ranges stay as they are.
+- **Colour-blind preview.** View → Preview colours as seen with deuteranopia, protanopia, tritanopia or in grayscale. Only the screen changes. Palettes that stay distinguishable for colour-blind readers are marked, by simulation.
 - **Journal presets.** Nature (default), Science and Cell styles follow each journal's figure rules: Arial or Helvetica at 6–7 pt, 0.5 pt lines, print-size panels, and the journal's panel letters (Nature bold lowercase "a"; Science and Cell bold capitals "A"). A "Classic" style (large, bold text) is also available. Viridis is the default palette.
 - **Starts nearly empty; examples kept separate.** A new table holds a few starter values only. **File → Open example data** opens seven complete, synthetic datasets shaped like common chemical biology figures (target engagement with Dunnett's test, degrader DC50, viability IC50, knockdown bar graph, distributions, standard curve, a heat map) in any journal style.
 - **Double-click anything for its options.** Double-click an axis for linear or log scale, range, tick interval, tick length and tick label size, a gap that splits the Y axis into two segments (plain, / or \ marks), and reference lines (solid, dashed or dotted) that you can then drag into place. Double-click a group, the title or a text box to edit it. Options open in a small card that never blocks the window.
 - **Text, arrows and lines** on any graph or layout, dragged into place. Arrowheads are real filled shapes, so they stay editable in Illustrator.
-- **Layout pages** (the Layout tab) arrange several graphs, text and arrows into a figure. Set the page size by journal preset, by typing millimetres, or by dragging its corner. Drag a rectangle to select items, then Ctrl/⌘+C copies just those as vectors.
+- **Layout pages** (the Layout tab) arrange several graphs, text and arrows into a figure. Graphs snap to each other's edges and centres, to a 3 mm gap and to the page, with guide lines (hold Alt to place freely); millimetre rulers frame the page; **Letter panels** labels the graphs a, b, c in reading order. Set the page size by journal preset, by typing millimetres, or by dragging its corner. Drag a rectangle to select items, then Ctrl/⌘+C copies just those as vectors.
 - **Group labels at any angle:** automatic, flat, 45° or 90°.
 - **Search everything.** Press Ctrl/⌘+K and type, for example, "error bars", "log" or "export".
 - **Copy into Illustrator.** Press Ctrl/⌘+C (or **Copy graph**) and paste into Illustrator, PowerPoint or Keynote. The desktop app puts the graph on the clipboard as vector PDF and SVG (plus a PNG fallback), so it arrives as editable shapes and text.
@@ -49,7 +55,7 @@ Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the r
 
 ## Correct statistics
 
-Every statistic is checked against SciPy reference results in the test suite (`npm test`): t, F and normal distributions, descriptive statistics, all t tests, Mann-Whitney (exact and approximate), ANOVA, Tukey and Dunnett adjusted P values, linear regression and the dose-response fit. Regenerate the references with `npm run reference` (needs Python with NumPy and SciPy).
+Every statistic is checked against SciPy reference results in the test suite (`npm test`): t, F and normal distributions, descriptive statistics, all t tests, Mann-Whitney (exact and approximate), ANOVA, Tukey and Dunnett adjusted P values, linear regression, and every curve-fit model (best-fit values, standard errors, profile-likelihood limits, weighted fits, global fits and the F test). Regenerate the references with `npm run reference` (needs Python with NumPy and SciPy).
 
 ## Development
 
@@ -58,6 +64,7 @@ npm install
 npm run dev          # the app in a browser at http://localhost:5173
 npm test             # statistics and renderer tests
 npm run build && npm run e2e -- "$(which google-chrome)" /tmp/shots   # end-to-end test with screenshots
+node e2e/features.mjs "$(which google-chrome)" /tmp/shots              # curve fits, Prism and plate files, layout, style, brackets
 npm run tauri -w @graphling/desktop -- dev   # the desktop app (needs Rust)
 ```
 
@@ -70,6 +77,10 @@ npm run tauri -w @graphling/desktop -- dev   # the desktop app (needs Rust)
 | `tools/reference` | Script that generates the SciPy reference results |
 
 Every push to `main` builds installers for Mac (Apple Silicon, Intel and universal), Windows and Linux and publishes them as the latest release under fixed file names. The download page in `site/` is published with GitHub Pages.
+
+## Acknowledgements
+
+Several features were suggested by [SigCurve](https://github.com/jameshyojaelee/SigCurve) (MIT licence, © James Lee): the curve-model list, profile-likelihood intervals, global fits and model comparison; non-destructive exclusions; the `.prism` archive layout; the plate-reader formats (and three synthetic test files, see `packages/plot/test/fixtures/README.md`); layout snapping; style copy; colour-blind preview; and exact-P bracket labels. Graphling's code for these is its own, checked against SciPy where it computes statistics.
 
 ## License
 

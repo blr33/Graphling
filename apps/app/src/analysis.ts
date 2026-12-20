@@ -291,6 +291,15 @@ function runCurveFit(a: Analysis, table: XYTable, out: AnalysisOutput): Analysis
         const unbounded = r.params.filter((p) => !p.fixed && (!Number.isFinite(p.ci[0]) || !Number.isFinite(p.ci[1])));
         if (unbounded.length)
           out.rows.push({ label: "Note", value: `The data do not define ${unbounded.map((p) => p.name).join(" or ")} on one side. Add points nearer that end of the curve, or hold it constant.` });
+        if (model.xIsLog) {
+          // A log-concentration midpoint whose interval runs far past the tested range is not really determined.
+          const xs = s.pts.map((p) => p.x);
+          const lo = Math.min(...xs) - 1;
+          const hi = Math.max(...xs) + 1;
+          const wide = r.params.filter((p) => !p.fixed && /^Log/.test(p.name) && Number.isFinite(p.ci[0]) && Number.isFinite(p.ci[1]) && (p.ci[0] < lo || p.ci[1] > hi));
+          if (wide.length)
+            out.rows.push({ label: "Note", value: `The confidence interval of ${wide.map((p) => p.name).join(" and ")} reaches more than 10-fold beyond the concentrations tested, so the data define it poorly. Test concentrations on both sides of the midpoint, or hold Top or Bottom constant.` });
+        }
         const v = r.values;
         out.fits.push({ datasetIndex: di, f: (x) => model.f(x, v) });
         const d = r.derived[0];
