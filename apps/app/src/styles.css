@@ -432,3 +432,10 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .snap-guide.x { top: 0; bottom: 0; width: 0; border-left: 1px dashed #e4007c; }
 .snap-guide.y { left: 0; right: 0; height: 0; border-top: 1px dashed #e4007c; }
 .layout-hint { text-align: center; }
+
+.vision-protanopia .graph-svg, .vision-protanopia .thumb { filter: url(#vision-protanopia); }
+.vision-deuteranopia .graph-svg, .vision-deuteranopia .thumb { filter: url(#vision-deuteranopia); }
+.vision-tritanopia .graph-svg, .vision-tritanopia .thumb { filter: url(#vision-tritanopia); }
+.vision-grayscale .graph-svg, .vision-grayscale .thumb { filter: url(#vision-grayscale); }
+.vision-banner { background: #fff7d6; border: 1px solid #ecd58a; padding: 4px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 6px; }
+.palette .cvd-safe { font-size: 10px; color: #1b7f4b; margin-left: 4px; }

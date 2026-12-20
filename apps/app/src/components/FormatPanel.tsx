@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { GRAPH_TYPES, GraphThumb, switchKind, typeName } from "./GraphTypes";
 import { SeparatorOptions, ValueLabelOptions } from "./ObjectOptions";
-import { DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
+import { COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -139,7 +139,10 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
                   <i key={i} style={{ background: c }} />
                 ))}
               </span>
-              <span>{pal.name}</span>
+              <span>
+                {pal.name}
+                {COLORBLIND_SAFE.has(pal.name) && <span className="cvd-safe" title="These colours stay distinguishable for people with each common type of colour blindness (checked by simulation)">✓ colour-blind safe</span>}
+              </span>
             </button>
           ))}
         </div>

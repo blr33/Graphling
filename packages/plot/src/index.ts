@@ -12,3 +12,4 @@ export * from "./prismfile";
 export * from "./plates";
 export * from "./snap";
 export * from "./copystyle";
+export * from "./colorvision";

@@ -10,7 +10,10 @@ import {
   PALETTES,
   STYLES,
   copyStyle,
+  feColorMatrix,
   importPrism,
+  VISION_MODES,
+  type VisionMode,
   pasteStyle,
   type CopiedStyle,
   importPzfx,
@@ -271,6 +274,8 @@ export function App() {
 
   // Copy style / Paste style: formatting from one graph onto others (the current graph, or graphs selected on a layout).
   const [copiedStyle, setCopiedStyle] = useState<CopiedStyle | null>(null);
+  // Colour-vision preview: changes only what is shown on screen, never the file or exports.
+  const [vision, setVision] = useState<VisionMode>("normal");
   const styleTargets = (): string[] => {
     if (currentGraph) return [currentGraph.id];
     if (currentLayout) return currentLayout.items.filter((i) => i.kind === "graph" && layoutSel.includes(i.id)).map((i) => (i as { graphId: string }).graphId);
@@ -603,6 +608,9 @@ export function App() {
         { label: "Sidebar grouped by family", run: () => setNavMode("family"), checked: navMode === "family" },
         { label: "Sidebar grouped by type", run: () => setNavMode("type"), checked: navMode === "type" },
         { label: "Format panel", run: () => setShowFormat(!showFormat), checked: showFormat },
+        "sep",
+        { heading: "Preview colours as seen with" },
+        ...VISION_MODES.map((v) => ({ label: v.label, run: () => setVision(v.mode), checked: vision === v.mode })),
       ],
     },
     {
@@ -780,7 +788,20 @@ export function App() {
           </ul>
         </nav>
 
-        <main className="main">
+        <main className={`main vision-${vision}`}>
+          <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
+            {VISION_MODES.filter((v) => v.mode !== "normal").map((v) => (
+              <filter key={v.mode} id={`vision-${v.mode}`}>
+                <feColorMatrix type="matrix" values={feColorMatrix(v.mode as Exclude<VisionMode, "normal">)} />
+              </filter>
+            ))}
+          </svg>
+          {vision !== "normal" && (
+            <div className="vision-banner">
+              Previewing as {VISION_MODES.find((v) => v.mode === vision)?.label.toLowerCase()}. Files and exports are unchanged.{" "}
+              <button className="link" onClick={() => setVision("normal")}>Back to normal</button>
+            </div>
+          )}
           {sel?.type === "table" && currentTable && (
             <>
               <div className="main-head">
