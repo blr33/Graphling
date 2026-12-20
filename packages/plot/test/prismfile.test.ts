@@ -152,6 +152,32 @@ describe("Prism 10 .prism files", () => {
     expect(out.warnings.join(" ")).toMatch(/X column is empty/);
   });
 
+  it("recreates graphs (title and data) and re-creates t tests; reports orphaned analyses", () => {
+    const bytes = zip({
+      "document.json": JSON.stringify({ sheets: { data: ["S1"], graphs: ["G1", "G2"], analyses: ["A1", "A2"] } }),
+      "data/sheets/S1/sheet.json": JSON.stringify({ title: "Viability", table: { uid: "T1", format: "column", dataFormat: "replicates", dataSets: ["D1", "D2"] } }),
+      "data/sets/D1.json": JSON.stringify({ title: "Vehicle" }),
+      "data/sets/D2.json": JSON.stringify({ title: "Drug" }),
+      "data/tables/T1/data.csv": "100,55\n98,61\n102,58\n",
+      "graphs/G1/sheet.json": JSON.stringify({ "@class": "FENGraphSheet", title: "Viability graph", inputDataSets: ["D1"] }),
+      "graphs/G1/data.bin": "PCFFGRA4",
+      "graphs/G2/sheet.json": JSON.stringify({ title: "Lost graph", inputDataSets: ["NOPE"] }),
+      "analyses/A1/sheet.json": JSON.stringify({ title: "Unpaired t test", analysisClass: "T_TESTS_AND_NONPARAMETRIC", inputDataSets: ["D1", "D2"] }),
+      "analyses/A1/parameters.json": JSON.stringify({ analysisClass: "T_TESTS_AND_NONPARAMETRIC", content: { experimentalDesign: "UNPAIRED_T_TEST" } }),
+      "analyses/A2/sheet.json": JSON.stringify({ title: "Old t test", analysisClass: "T_TESTS_AND_NONPARAMETRIC", inputDataSets: [] }),
+    });
+    const out = importPrism(bytes);
+    const t = out.tables[0] as ColumnTable;
+    expect(out.graphs?.map((g) => [g.name, g.kind, g.tableId])).toEqual([["Viability graph", "scatter", t.id]]);
+    expect(out.analyses).toHaveLength(1);
+    const a = out.analyses![0];
+    expect([a.type, a.name, a.tableId, a.options.columnA, a.options.columnB, a.options.paired, a.options.welch]).toEqual(["ttest", "Unpaired t test", t.id, t.columns[0].id, t.columns[1].id, false, false]);
+    const w = out.warnings.join(" ");
+    expect(w).toMatch(/1 graph recreated.*not imported/);
+    expect(w).toMatch(/Lost graph.*skipped/);
+    expect(w).toMatch(/Old t test.*orphaned/);
+  });
+
   it("rejects files that are not Prism archives", () => {
     expect(() => importPrism(new Uint8Array([1, 2, 3]))).toThrow(/not a readable Prism/);
     expect(() => importPrism(zip({ "x.json": "{}" }))).toThrow(/document.json/);

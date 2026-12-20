@@ -314,12 +314,16 @@ export function App() {
     const files = all.filter((f) => !prismFiles.includes(f));
     if (prismFiles.length) {
       const tables: DataTable[] = [];
+      const graphs: GraphSpec[] = [];
+      const analyses: Analysis[] = [];
       const notes: string[] = [];
       for (const f of prismFiles) {
         try {
           if (f.size > 100 * 1024 * 1024) throw new Error("larger than 100 MB");
           const r = /\.pzfx$/i.test(f.name) ? importPzfx(await f.text()) : importPrism(new Uint8Array(await f.arrayBuffer()));
           tables.push(...r.tables);
+          graphs.push(...(r.graphs ?? []));
+          analyses.push(...(r.analyses ?? []));
           notes.push(...r.warnings.map((w) => `${f.name}: ${w}`));
         } catch (e) {
           notes.push(`${f.name}: ${e instanceof Error ? e.message : String(e)}`);
@@ -327,13 +331,20 @@ export function App() {
       }
       if (tables.length) {
         const base = start === "project" && !project.tables.length && !project.sources?.length ? emptyProject() : project;
-        const next = { ...base, tables: [...base.tables, ...tables] };
+        // A graph of a table with an imported t test shows its bracket.
+        for (const g of graphs) {
+          const a = analyses.find((x) => x.tableId === g.tableId);
+          if (a) g.analysisId = a.id;
+        }
+        const next = { ...base, tables: [...base.tables, ...tables], graphs: [...base.graphs, ...graphs], analyses: [...base.analyses, ...analyses] };
         if (base === project) update(() => next);
         else replace(next);
         setStart(null);
-        setSel({ type: "table", id: tables[0].id });
+        setSel(graphs[0] ? { type: "graph", id: graphs[0].id } : { type: "table", id: tables[0].id });
       }
-      setMessage(`Opened ${tables.length} table${tables.length === 1 ? "" : "s"} from Prism (data only; Prism graphs and analyses are not read).${notes.length ? " " + notes.join(" ") : ""}`);
+      const parts = [`${tables.length} table${tables.length === 1 ? "" : "s"}`, graphs.length && `${graphs.length} graph${graphs.length === 1 ? "" : "s"}`, analyses.length && `${analyses.length} analys${analyses.length === 1 ? "is" : "es"}`].filter(Boolean) as string[];
+      const opened = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
+      setMessage(`Opened ${opened} from Prism.${notes.length ? " " + notes.join(" ") : ""}`);
       if (!files.length) return;
     }
     const { ok, skipped } = await readDataFiles(files);

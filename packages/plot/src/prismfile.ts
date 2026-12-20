@@ -10,11 +10,15 @@
 import { strFromU8, unzipSync } from "fflate";
 import { parseDelimited, toNumber } from "./csvimport";
 import { columnKey, xyKey } from "./exclusions";
-import { uid } from "./templates";
-import type { Cell, ColumnTable, DataTable, Exclusion, XYTable } from "./model";
+import { newAnalysis, newGraph, uid } from "./templates";
+import type { Analysis, Cell, ColumnTable, DataTable, Exclusion, GraphSpec, XYTable } from "./model";
 
 export interface PrismImport {
   tables: DataTable[];
+  /** .prism only: one graph per Prism graph, with its title, linked to its table. Prism's formatting is not read. */
+  graphs?: GraphSpec[];
+  /** .prism only: Prism analyses that Graphling can re-run on their data. */
+  analyses?: Analysis[];
   warnings: string[];
 }
 
@@ -362,6 +366,8 @@ export function importPrism(bytes: Uint8Array): PrismImport {
   if (!sheetUids.length) sheetUids = Object.keys(files).map((p) => /^data\/sheets\/([^/]+)\/sheet\.json$/.exec(p)?.[1]).filter((s): s is string => !!s);
 
   const tables: DataTable[] = [];
+  // Which Graphling table (and which group or data set in it) each Prism data set became.
+  const fromSet = new Map<string, { table: DataTable; index: number }>();
   for (const sid of sheetUids) {
     if (!SAFE_UID.test(sid)) continue;
     const sheet = json(`data/sheets/${sid}/sheet.json`);
@@ -408,8 +414,72 @@ export function importPrism(bytes: Uint8Array): PrismImport {
       warnings.push(`“${title}”: no data columns, skipped.`);
       continue;
     }
-    tables.push(...gridToTables(g, warnings));
+    const made = gridToTables(g, warnings);
+    tables.push(...made);
+    const setUids = (Array.isArray(table.dataSets) ? table.dataSets : []).filter((u): u is string => typeof u === "string");
+    // Data sets map to groups one to one in column and XY tables; otherwise to the whole table.
+    const t0 = made[0];
+    if (t0) setUids.forEach((u, i) => fromSet.set(u, { table: t0, index: (t0.kind === "xy" ? t0.datasets.length : t0.columns.length) === setUids.length ? i : -1 }));
   }
   if (!tables.length) warnings.push("No data tables could be read from this .prism file. Saving it from Prism as .pzfx and opening that usually works.");
-  return { tables, warnings: mergeNotes(warnings) };
+
+  const listed = (key: string, dir: string) => {
+    const l = isObj(sheets) && Array.isArray(sheets[key]) ? (sheets[key] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    return l.length ? l : [...new Set(Object.keys(files).map((p) => new RegExp(`^${dir}/([^/]+)/sheet\\.json$`).exec(p)?.[1]).filter((x): x is string => !!x))];
+  };
+
+  // Graphs: title and data from the readable sheet; formatting is in an undocumented binary file and is not read.
+  const graphs: GraphSpec[] = [];
+  const graphNotes: string[] = [];
+  for (const gid of listed("graphs", "graphs")) {
+    if (!SAFE_UID.test(gid)) continue;
+    const gs = json(`graphs/${gid}/sheet.json`);
+    if (!gs) continue;
+    const title = titleOf(gs.title) ?? `Graph ${graphs.length + 1}`;
+    const inputs = Array.isArray(gs.inputDataSets) ? gs.inputDataSets.filter((u): u is string => typeof u === "string") : [];
+    const target = inputs.map((u) => fromSet.get(u)).find(Boolean);
+    if (!target) {
+      graphNotes.push(`graph “${title}” was skipped because its data table is not in the file`);
+      continue;
+    }
+    const t = target.table;
+    const kind = t.kind === "xy" ? "xy" : t.columns.every((c) => c.values.filter((v) => v !== null).length <= 1) ? "bar" : "scatter";
+    graphs.push(newGraph(t.id, kind, title));
+  }
+  if (graphs.length)
+    warnings.push(`${graphs.length} graph${graphs.length === 1 ? "" : "s"} recreated with Prism's titles and data in Graphling's default style. Prism keeps graph formatting (graph type, colours, axis ranges, text boxes) in an undocumented binary format, so it is not imported.`);
+  if (graphNotes.length) warnings.push(graphNotes.join("; ") + ".");
+
+  // Analyses: Prism stores their settings as readable JSON.
+  const analyses: Analysis[] = [];
+  for (const aid of listed("analyses", "analyses")) {
+    if (!SAFE_UID.test(aid)) continue;
+    const as = json(`analyses/${aid}/sheet.json`);
+    if (!as) continue;
+    const title = titleOf(as.title) ?? "Analysis";
+    const params = json(`analyses/${aid}/parameters.json`);
+    const content = params && isObj(params.content) ? params.content : {};
+    const design = String(content.experimentalDesign ?? "");
+    const inputs = [...(Array.isArray(as.inputDataSets) ? as.inputDataSets : [])].filter((u): u is string => typeof u === "string");
+    const targets = inputs.map((u) => fromSet.get(u)).filter((x): x is { table: DataTable; index: number } => !!x);
+    if (!targets.length) {
+      warnings.push(`Analysis “${title}” was not imported: in Prism its data table had been deleted ("orphaned"), so there is nothing to re-run.`);
+      continue;
+    }
+    const t = targets[0].table;
+    const cls = String(as.analysisClass ?? params?.analysisClass ?? "");
+    if (cls === "T_TESTS_AND_NONPARAMETRIC" && t.kind === "column" && t.columns.length >= 2) {
+      const idx = targets.filter((x) => x.table === t && x.index >= 0).map((x) => x.index);
+      const [ia, ib] = idx.length >= 2 ? idx : [0, 1];
+      const opts: Analysis["options"] = { columnA: t.columns[ia].id, columnB: t.columns[ib].id };
+      if (/MANN|WHITNEY/i.test(design)) analyses.push(newAnalysis(t.id, "mannwhitney", title, opts));
+      else {
+        opts.paired = /(^|_)PAIRED/.test(design) && !/UNPAIRED/.test(design);
+        opts.welch = /WELCH/.test(design);
+        analyses.push(newAnalysis(t.id, "ttest", title, opts));
+      }
+    } else warnings.push(`Analysis “${title}” (${cls.replace(/_/g, " ").toLowerCase() || "unknown type"}) is not one Graphling can import yet.`);
+  }
+
+  return { tables, graphs, analyses, warnings: mergeNotes(warnings) };
 }
