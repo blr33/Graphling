@@ -415,3 +415,20 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .exclusion-log table { border-collapse: collapse; margin-top: 4px; }
 .exclusion-log td { padding: 2px 8px 2px 0; }
 .exclusion-log input { font-size: 12px; width: 220px; }
+
+.ruler-frame { display: grid; grid-template-columns: 18px auto; grid-template-rows: 18px auto; width: max-content; margin: 0 auto; }
+.ruler-frame .ruler-x { grid-column: 2; grid-row: 1; }
+.ruler-frame .ruler-y { grid-column: 1; grid-row: 2; }
+.ruler-frame .page-paper { grid-column: 2; grid-row: 2; }
+.ruler { position: relative; background: #f4f5f7; color: #777; font-size: 8px; }
+.ruler-x { height: 18px; border-bottom: 1px solid #ccc; }
+.ruler-y { width: 18px; border-right: 1px solid #ccc; }
+.ruler .tick { position: absolute; background: #999; }
+.ruler-x .tick { bottom: 0; width: 1px; }
+.ruler-y .tick { right: 0; height: 1px; }
+.ruler-x .tick span { position: absolute; bottom: 9px; left: 2px; }
+.ruler-y .tick span { position: absolute; right: 9px; top: 1px; writing-mode: vertical-rl; transform: rotate(180deg); }
+.snap-guide { position: absolute; pointer-events: none; z-index: 5; }
+.snap-guide.x { top: 0; bottom: 0; width: 0; border-left: 1px dashed #e4007c; }
+.snap-guide.y { left: 0; right: 0; height: 0; border-top: 1px dashed #e4007c; }
+.layout-hint { text-align: center; }

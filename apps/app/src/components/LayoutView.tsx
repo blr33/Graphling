@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PAGE_SIZES, renderPage, uid, type Annotation, type GraphSpec, type LayoutItem, type LayoutPage, type PlacedSource, type Rect } from "@graphling/plot";
+import { PAGE_SIZES, panelLetters, readingOrder, renderPage, snapMove, styleFor, uid, type Annotation, type SnapGuide, type GraphSpec, type LayoutItem, type LayoutPage, type PlacedSource, type Rect } from "@graphling/plot";
 import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
 import { round1, startDrag, type Pt } from "./drag";
 import { AnnotationOptions, Popover } from "./ObjectOptions";
@@ -16,6 +16,8 @@ interface Props {
   setSelected: (ids: string[]) => void;
   onOpenGraph: (graphId: string) => void;
   onCopy: () => void;
+  /** Sets each graph's panel letter (graph id → letter). */
+  onPanelLetters: (letters: Map<string, string>) => void;
   zoom: number;
 }
 
@@ -55,6 +57,29 @@ export function LayoutView(p: Props) {
   const [pop, setPop] = useState<{ id: string; at: Pt } | null>(null);
   const [addGraph, setAddGraph] = useState("");
   const anns = page.items.filter((i): i is Annotation => i.kind !== "graph");
+  const [guides, setGuides] = useState<SnapGuide[]>([]);
+  // Holding Alt (Option) while dragging turns snapping off.
+  const alt = useRef(false);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => (alt.current = e.altKey);
+    window.addEventListener("keydown", on);
+    window.addEventListener("keyup", on);
+    return () => (window.removeEventListener("keydown", on), window.removeEventListener("keyup", on));
+  }, []);
+  const union = (ids: string[]) => {
+    const bs = ids.map((id) => boundsOf.get(id)).filter((b): b is Rect => !!b);
+    if (!bs.length) return null;
+    const x = Math.min(...bs.map((b) => b.x));
+    const y = Math.min(...bs.map((b) => b.y));
+    return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+  };
+  const letterPanels = () => {
+    const graphs = page.items.filter((i): i is Extract<LayoutItem, { kind: "graph" }> => i.kind === "graph");
+    const ordered = readingOrder(graphs, (g) => boundsOf.get(g.id) ?? { x: g.x, y: g.y, w: 1, h: 1 });
+    const upper = styleFor(p.graphs.find((g) => g.id === ordered[0]?.graphId)?.styleName).panelLabelUpper;
+    const letters = panelLetters(ordered.length, upper);
+    p.onPanelLetters(new Map(ordered.map((g, i) => [g.graphId, letters[i]])));
+  };
 
   const toPt = (e: { clientX: number; clientY: number }) => {
     const r = wrap.current!.getBoundingClientRect();
@@ -144,6 +169,7 @@ export function LayoutView(p: Props) {
         <button data-insert="arrow" onClick={() => add(makeAnnotation("arrow", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Arrow</button>
         <button data-insert="line" onClick={() => add(makeAnnotation("line", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Line</button>
         <button onClick={() => p.update((pg) => arrange(pg, sources))} title="Line the graphs up in rows">Arrange</button>
+        <button onClick={letterPanels} title="Letter the graphs a, b, c… (or A, B, C… for Science and Cell styles) in reading order">Letter panels</button>
         <span className="sep" />
         <select value={sizeName} onChange={(e) => {
           const s = PAGE_SIZES.find((x) => x.name === e.target.value);
@@ -162,6 +188,9 @@ export function LayoutView(p: Props) {
         <button onClick={p.onCopy} title="Copy the selection, or the whole page if nothing is selected, as vectors (Ctrl/⌘+C)">{p.selected.length ? `Copy ${p.selected.length} selected` : "Copy page"}</button>
       </div>
       <div className="page-stage">
+        <div className="ruler-frame">
+        <Ruler length={page.width} k={k} axis="x" />
+        <Ruler length={page.height} k={k} axis="y" />
         <div ref={wrap} className="page-paper" style={{ width: page.width * k, height: page.height * k }}>
           <div className="graph-svg" dangerouslySetInnerHTML={{ __html: rendered.svg.replace(/width="[\d.]+pt" height="[\d.]+pt"/, `width="${page.width * k}" height="${page.height * k}"`) }} />
           <div className="graph-overlay" onPointerDown={onBackgroundDown}>
@@ -181,13 +210,28 @@ export function LayoutView(p: Props) {
                       const additive = e.shiftKey || e.metaKey || e.ctrlKey;
                       if (!on || additive) select(it.id, additive);
                       const ids = on && !additive ? p.selected : [it.id];
+                      const box0 = union(ids);
+                      const others = rendered.bounds.filter((b) => !ids.includes(b.id) && page.items.find((i) => i.id === b.id)?.kind === "graph").map((b) => b.bounds);
                       let last = { x: 0, y: 0 };
-                      startDrag(e, toPt, (pt, s) => {
-                        const dx = round1(pt.x - s.x);
-                        const dy = round1(pt.y - s.y);
-                        moveItems(ids, dx - last.x, dy - last.y);
-                        last = { x: dx, y: dy };
-                      });
+                      startDrag(
+                        e,
+                        toPt,
+                        (pt, s) => {
+                          let dx = pt.x - s.x;
+                          let dy = pt.y - s.y;
+                          if (box0 && !alt.current) {
+                            const snapped = snapMove(box0, dx, dy, others, page, 5 / k);
+                            dx = snapped.dx;
+                            dy = snapped.dy;
+                            setGuides(snapped.guides);
+                          } else setGuides([]);
+                          dx = round1(dx);
+                          dy = round1(dy);
+                          moveItems(ids, dx - last.x, dy - last.y);
+                          last = { x: dx, y: dy };
+                        },
+                        () => setGuides([]),
+                      );
                     }}
                     onDoubleClick={() => p.onOpenGraph(it.graphId)}
                   />
@@ -228,9 +272,14 @@ export function LayoutView(p: Props) {
               }
             />
             {marquee && <div className="marquee" style={{ left: marquee.x * k, top: marquee.y * k, width: marquee.w * k, height: marquee.h * k }} />}
+            {guides.map((g, i) => (
+              <div key={i} className={`snap-guide ${g.axis}`} style={g.axis === "x" ? { left: g.at * k } : { top: g.at * k }} />
+            ))}
           </div>
         </div>
+        </div>
       </div>
+      <p className="hint layout-hint">Graphs snap to each other's edges and centres, to a 3 mm gap, and to the page. Hold Alt (Option) while dragging to place freely.</p>
       {pop && popItem && (
         <Popover at={pop.at} title={popItem.kind === "text" ? "Text box" : "Arrow or line"} onClose={() => setPop(null)}>
           <AnnotationOptions
@@ -264,5 +313,27 @@ function MmInput(props: { label: string; value: number; onChange: (pt: number) =
       }}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
     />
+  );
+}
+
+/** Millimetre ruler along the top (x) or left (y) of the page: a tick every mm, longer every 5, numbered every 10. */
+function Ruler({ length, k, axis }: { length: number; k: number; axis: "x" | "y" }) {
+  const mm = Math.floor(length / MM);
+  const pxPerMm = MM * k;
+  const every = pxPerMm < 2 ? 5 : 1;
+  const ticks = [];
+  for (let i = 0; i <= mm; i += every) {
+    const len = i % 10 === 0 ? 10 : i % 5 === 0 ? 6 : 3;
+    const pos = i * pxPerMm;
+    ticks.push(
+      <div key={i} className="tick" style={axis === "x" ? { left: pos, height: len } : { top: pos, width: len }}>
+        {i % 10 === 0 && i > 0 && <span>{i}</span>}
+      </div>,
+    );
+  }
+  return (
+    <div className={`ruler ruler-${axis}`} style={axis === "x" ? { width: length * k } : { height: length * k }} aria-hidden="true">
+      {ticks}
+    </div>
   );
 }

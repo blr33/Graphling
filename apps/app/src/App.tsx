@@ -814,6 +814,7 @@ export function App() {
                 setSelected={setLayoutSel}
                 onOpenGraph={(id) => setSel({ type: "graph", id })}
                 onCopy={doCopy}
+                onPanelLetters={(letters) => update((p) => ({ ...p, graphs: p.graphs.map((g) => (letters.has(g.id) ? { ...g, panelLabel: letters.get(g.id) } : g)) }))}
                 zoom={zoom}
               />
             </>
