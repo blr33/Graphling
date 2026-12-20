@@ -88,7 +88,7 @@ export interface ScaleBreak {
 }
 
 /** Fraction of the axis length left empty between the two segments. */
-export const GAP_FRACTION = 0.06;
+export const GAP_FRACTION = 0.1;
 
 /**
  * A linear axis in two segments: values up to `from` fill the lower part, values from `to`

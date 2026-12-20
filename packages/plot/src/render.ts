@@ -238,9 +238,19 @@ const scaleBreak = (s: Scale): ScaleBreak | undefined => (s as Scale & { brk?: S
 function drawGapBand(svg: Svg, scale: Scale, plot: Rect) {
   const b = scaleBreak(scale);
   if (!b) return;
-  const yTop = plot.y + plot.h * (1 - b.t1);
-  const yBot = plot.y + plot.h * (1 - b.t0);
+  const [yTop, yBot] = gapEnds(b, plot);
   svg.rect(plot.x + 0.01, yTop, plot.w + 1, yBot - yTop, "#ffffff", "none", 0, ` data-role="axis-gap"`);
+}
+
+/**
+ * Inner edges of the gap. Each axis segment runs a little past its last tick into the gap,
+ * so the break marks sit in open space and never on a tick or its label.
+ */
+function gapEnds(b: ScaleBreak, plot: Rect): [number, number] {
+  const top = plot.y + plot.h * (1 - b.t1);
+  const bot = plot.y + plot.h * (1 - b.t0);
+  const pad = (bot - top) * 0.32;
+  return [top + pad, bot - pad];
 }
 
 function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: GraphStyle) {
@@ -251,14 +261,13 @@ function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: G
   svg.raw(`<g data-role="yaxis">`);
   const b = scaleBreak(scale);
   if (b) {
-    const yTop = plot.y + plot.h * (1 - b.t1);
-    const yBot = plot.y + plot.h * (1 - b.t0);
+    const [yTop, yBot] = gapEnds(b, plot);
     svg.line(x, plot.y, x, yTop, "#000000", lw);
     svg.line(x, yBot, x, plot.y + plot.h, "#000000", lw);
     const gs = spec.yAxis.gap?.style;
     if (gs === "slash" || gs === "backslash") {
       // Short slanted marks across the axis at both ends of the gap.
-      const d = Math.max(2.5, fs * 0.4);
+      const d = Math.min(Math.max(2.5, fs * 0.4), (yBot - yTop) * 1.2);
       const k = gs === "slash" ? 1 : -1;
       for (const y of [yTop, yBot]) svg.line(x - d, y + k * d * 0.5, x + d, y - k * d * 0.5, "#000000", lw, ` data-role="axis-break"`);
     }
