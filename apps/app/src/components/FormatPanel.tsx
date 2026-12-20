@@ -259,9 +259,21 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
           ))}
         </select>
         {isColumn && spec.analysisId && (
+          <>
           <label className="check">
-            <input type="checkbox" checked={spec.showBrackets} onChange={(e) => update((g) => ({ ...g, showBrackets: e.target.checked }))} /> Show brackets with asterisks
+            <input type="checkbox" checked={spec.showBrackets} onChange={(e) => update((g) => ({ ...g, showBrackets: e.target.checked }))} /> Show significance brackets
           </label>
+          {spec.showBrackets && (
+            <label className="field">
+              <span>Bracket labels</span>
+              <select value={spec.bracketLabel ?? "stars"} onChange={(e) => update((g) => ({ ...g, bracketLabel: e.target.value as "stars" | "p" | "both" }))}>
+                <option value="stars">Asterisks (* P &lt; 0.05, ** &lt; 0.01, *** &lt; 0.001, **** &lt; 0.0001)</option>
+                <option value="p">Exact P values</option>
+                <option value="both">Exact P values and asterisks</option>
+              </select>
+            </label>
+          )}
+          </>
         )}
       </section>}
 

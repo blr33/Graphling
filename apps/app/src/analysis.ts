@@ -124,7 +124,7 @@ function runColumn(a: Analysis, table: Extract<DataTable, { kind: "column" }>, o
         { label: "95% CI of difference", value: `${fmt(r.ciLow)} to ${fmt(r.ciHigh)}` },
         { label: "R squared (effect size)", value: fmt(r.rSquared) },
       );
-      out.brackets = [{ a: cols.indexOf(A), b: cols.indexOf(B), label: stars(r.p) }];
+      out.brackets = [{ a: cols.indexOf(A), b: cols.indexOf(B), label: stars(r.p), p: r.p }];
       return out;
     }
     case "mannwhitney": {
@@ -142,7 +142,7 @@ function runColumn(a: Analysis, table: Extract<DataTable, { kind: "column" }>, o
         { label: `Median of ${A.name}`, value: fmt(r.medianA) },
         { label: `Median of ${B.name}`, value: fmt(r.medianB) },
       );
-      out.brackets = [{ a: cols.indexOf(A), b: cols.indexOf(B), label: stars(r.p) }];
+      out.brackets = [{ a: cols.indexOf(A), b: cols.indexOf(B), label: stars(r.p), p: r.p }];
       return out;
     }
     case "anova": {
@@ -169,7 +169,7 @@ function runColumn(a: Analysis, table: Extract<DataTable, { kind: "column" }>, o
         out.rows.push({ label: `${posthoc}'s multiple comparisons`, value: "", heading: true });
         for (const c of r.comparisons) {
           out.rows.push({ label: `${cols[c.a].name} vs. ${cols[c.b].name}`, value: `diff ${fmt(c.meanDiff)}, adjusted P ${formatP(c.p)} (${c.summary})` });
-          out.brackets.push({ a: c.a, b: c.b, label: c.summary });
+          out.brackets.push({ a: c.a, b: c.b, label: c.summary, p: c.p });
         }
       }
       return out;

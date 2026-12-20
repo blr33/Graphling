@@ -119,6 +119,7 @@ export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle 
     series: {},
     controlSeparator: false,
     showBrackets: true,
+    bracketLabel: "p",
     ...(kind === "heatmap" ? { heatmap: { ...DEFAULT_HEATMAP } } : {}),
   };
 }

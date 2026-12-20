@@ -8,7 +8,17 @@ export interface Bracket {
   /** Group indexes joined by the bracket. */
   a: number;
   b: number;
+  /** Asterisks or "ns". */
   label: string;
+  /** The P value behind the label, when known, for exact-P labels. */
+  p?: number;
+}
+
+/** Bracket text in the graph's chosen form: asterisks, the exact P value, or both. */
+export function bracketText(br: Bracket, mode: "stars" | "p" | "both" | undefined): string {
+  if (!mode || mode === "stars" || br.p === undefined || !Number.isFinite(br.p)) return br.label;
+  const exact = br.p < 0.0001 ? "P < 0.0001" : `P = ${Number(br.p.toPrecision(2))}`;
+  return mode === "p" ? exact : `${exact} ${br.label === "ns" ? "" : br.label}`.trim();
 }
 
 export interface FitCurve {
@@ -470,28 +480,41 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     groups.push({ seriesId: c.id, cx, halfWidth: half, bounds: { x: bx, y: topY, w: 2 * (cx - bx), h: Math.max(4, bottomY - topY) } });
   });
 
-  // Significance brackets, stacked from shortest to longest.
+  // Significance brackets, stacked from shortest to longest. A bracket sits above every
+  // group it spans (points, bars and error bars) and above any bracket it overlaps; brackets
+  // that do not overlap share a tier unless their labels would touch.
   let sepTop = plot.y;
   if (brackets.length) {
-    const sorted = [...brackets].sort((p, q) => Math.abs(p.b - p.a) - Math.abs(q.b - q.a));
+    const sorted = [...brackets].sort((p, q) => Math.abs(p.b - p.a) - Math.abs(q.b - q.a) || Math.min(p.a, p.b) - Math.min(q.a, q.b));
     const rowH = fs * 1.35;
-    let levelTop = Y(dataHi) - fs * 0.45;
-    const used: { lo: number; hi: number; y: number }[] = [];
+    const clear = fs * 0.45;
+    const used: { lo: number; hi: number; y: number; x0: number; x1: number }[] = [];
     for (const br of sorted) {
       const i0 = Math.min(br.a, br.b);
       const i1 = Math.max(br.a, br.b);
-      // Place above every group it spans and above any overlapping bracket.
-      let y = Math.min(levelTop, ...groups.slice(i0, i1 + 1).map((g) => g.bounds.y - fs * 0.45));
-      for (const u of used) if (!(i1 < u.lo || i0 > u.hi)) y = Math.min(y, u.y - rowH);
       const x0 = plot.x + slot * (i0 + 0.5);
       const x1 = plot.x + slot * (i1 + 0.5);
+      const text = bracketText(br, spec.bracketLabel);
+      const isStars = /^[*]+$/.test(text) || text === "ns";
+      const size = isStars && text !== "ns" ? fs * 1.05 : tickSize * 0.9;
+      const tw = textWidth(text, size) + fs * 0.4;
+      const lx0 = Math.min(x0, (x0 + x1) / 2 - tw / 2);
+      const lx1 = Math.max(x1, (x0 + x1) / 2 + tw / 2);
+      let y = Math.min(Y(dataHi) - clear, ...groups.slice(i0, i1 + 1).map((g) => g.bounds.y - clear));
+      // Raise until it clears every bracket it overlaps (by span or by label).
+      for (let guard = 0; guard < 50; guard++) {
+        const hit = used.find((u) => Math.abs(u.y - y) < rowH && !(lx1 < u.x0 || lx0 > u.x1 || (i1 < u.lo || i0 > u.hi ? lx1 <= u.x0 || lx0 >= u.x1 : false)));
+        const below = used.find((u) => !(i1 < u.lo || i0 > u.hi) && u.y - y < rowH && u.y >= y - rowH);
+        const h = hit ?? below;
+        if (!h) break;
+        y = h.y - rowH;
+      }
       svg.raw(`<g data-role="bracket">`);
       svg.path(`M${f2(x0)},${f2(y + style.bracketTick)}L${f2(x0)},${f2(y)}L${f2(x1)},${f2(y)}L${f2(x1)},${f2(y + style.bracketTick)}`, "none", "#000000", style.bracketLineWidth);
-      svg.text((x0 + x1) / 2, y - fs * 0.18, br.label, br.label.startsWith("*") ? fs * 1.05 : tickSize * 0.9, "middle");
+      svg.text((x0 + x1) / 2, y - fs * 0.18, text, size, "middle");
       svg.raw(`</g>`);
-      used.push({ lo: i0, hi: i1, y });
+      used.push({ lo: i0, hi: i1, y, x0: lx0, x1: lx1 });
       sepTop = Math.max(sepTop, y + style.bracketTick + fs * 0.3);
-      levelTop = Math.min(levelTop, y);
     }
   }
 

@@ -275,6 +275,8 @@ export interface GraphSpec {
   /** Analysis whose comparisons are drawn as significance brackets (column graphs) or whose fit is drawn (XY). */
   analysisId?: string;
   showBrackets: boolean;
+  /** Bracket labels: asterisks (absent means this), exact P values, or both. */
+  bracketLabel?: "stars" | "p" | "both";
   /** How far the title has been dragged from its default spot, in points. */
   titleOffset?: { dx: number; dy: number };
   /** Text boxes, arrows and lines drawn on top of the graph, in graph points. */
