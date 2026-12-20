@@ -51,6 +51,13 @@ export function parseProject(text: string): Project {
       t.datasets = arr(t.datasets).filter((d) => isObj(d) && typeof d.id === "string" && Array.isArray(d.values) && d.values.every(Array.isArray));
       if (typeof t.replicates !== "number" || t.replicates < 1) t.replicates = 1;
     }
+    if (t.excluded !== undefined)
+      t.excluded = arr(t.excluded)
+        .filter((e) => isObj(e) && typeof e.key === "string")
+        .map((e) => {
+          const x = e as Record<string, unknown>;
+          return { key: x.key, at: typeof x.at === "string" ? x.at : "", ...(typeof x.reason === "string" ? { reason: x.reason } : {}) };
+        });
     if (typeof t.name !== "string") t.name = "Data";
   }
   const ids = new Set(tables.map((t) => t.id));

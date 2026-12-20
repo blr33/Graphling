@@ -1,4 +1,4 @@
-import type { Analysis, AnalysisType, Bracket, DataTable, FitCurve, XYTable } from "@graphling/plot";
+import { withoutExcluded, type Analysis, type AnalysisType, type Bracket, type DataTable, type FitCurve, type XYTable } from "@graphling/plot";
 import {
   compareFits,
   curveModel,
@@ -66,7 +66,9 @@ const fmt = (v: number, digits = 4) => {
 
 const pLine = (p: number) => `${formatP(p)} (${stars(p)})`;
 
-export function runAnalysis(a: Analysis, table: DataTable | undefined): AnalysisOutput {
+export function runAnalysis(a: Analysis, table0: DataTable | undefined): AnalysisOutput {
+  // Excluded values stay in the table but are left out of every analysis.
+  const table = table0 && withoutExcluded(table0);
   const base: AnalysisOutput = { title: a.name, summary: "", assumptions: [], rows: [], brackets: [], fits: [] };
   if (!table) return { ...base, error: "The data table for this analysis was deleted." };
   try {

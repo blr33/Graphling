@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { uid, type Cell, type ColumnTable, type DataTable, type XYTable } from "@graphling/plot";
+import { columnKey, describeExclusion, isExcluded, setExclusionReason, toggleExclusion, uid, xyKey, type Cell, type ColumnTable, type DataTable, type Exclusion, type XYTable } from "@graphling/plot";
 
 type Update = (fn: (t: DataTable) => DataTable, coalesce?: string) => void;
 
@@ -15,7 +15,7 @@ function show(v: Cell | undefined): string {
 }
 
 /** One editable number cell. Commits on blur or Enter; pasting a block of cells fills the grid. */
-function NumCell(props: { value: Cell | undefined; onCommit: (v: Cell) => void; onPaste: (rows: string[][]) => void; col: number; row: number }) {
+function NumCell(props: { value: Cell | undefined; onCommit: (v: Cell) => void; onPaste: (rows: string[][]) => void; col: number; row: number; excluded?: Exclusion; onToggleExclude?: () => void }) {
   const [draft, setDraft] = useState(show(props.value));
   const focused = useRef(false);
   useEffect(() => {
@@ -26,11 +26,17 @@ function NumCell(props: { value: Cell | undefined; onCommit: (v: Cell) => void; 
     next?.focus();
     next?.select();
   };
+  const ex = props.excluded;
   return (
-    <td className="num">
+    <td className={`num${ex ? " excluded" : ""}`} title={ex ? `Excluded${ex.reason ? `: ${ex.reason}` : ""}. Left out of graphs and analyses. Right-click or Ctrl/⌘+E to put it back.` : undefined}>
       <input
         data-cell={`${props.col}:${props.row}`}
         value={draft}
+        onContextMenu={(e) => {
+          if (!props.onToggleExclude || props.value === null || props.value === undefined) return;
+          e.preventDefault();
+          props.onToggleExclude();
+        }}
         inputMode="decimal"
         onFocus={(e) => {
           focused.current = true;
@@ -55,6 +61,9 @@ function NumCell(props: { value: Cell | undefined; onCommit: (v: Cell) => void; 
             move(-1, 0, el);
           } else if (e.key === "Escape") {
             setDraft(show(props.value));
+          } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e" && props.onToggleExclude && props.value !== null && props.value !== undefined) {
+            e.preventDefault();
+            props.onToggleExclude();
           }
         }}
         onPaste={(e) => {
@@ -159,14 +168,15 @@ function ColumnGrid({ table, update, fixed }: { table: ColumnTable; update: Upda
               <td className="rownum">{ri + 1}</td>
               {showTitles && <td className="rowtitle"><input value={table.rowNames?.[ri] ?? ""} onChange={(e) => setRowName(ri, e.target.value)} aria-label={`Row ${ri + 1} title`} /></td>}
               {table.columns.map((c, ci) => (
-                <NumCell key={c.id} col={ci} row={ri} value={c.values[ri]} onCommit={(v) => set(ci, ri, v)} onPaste={(b) => paste(ci, ri, b)} />
+                <NumCell key={c.id} col={ci} row={ri} value={c.values[ri]} onCommit={(v) => set(ci, ri, v)} onPaste={(b) => paste(ci, ri, b)} excluded={isExcluded(table, columnKey(c.id, ri))} onToggleExclude={() => update((t) => toggleExclusion(t, columnKey(c.id, ri)))} />
               ))}
               <td />
             </tr>
           ))}
         </tbody>
       </table>
-      {!fixed && <p className="hint">Type or paste values (from Excel too). Paste a block with a title row to name the columns. Tick “Control” to mark the control group.</p>}
+      <ExclusionLog table={table} update={update} />
+      {!fixed && <p className="hint">Type or paste values (from Excel too). Paste a block with a title row to name the columns. Tick “Control” to mark the control group. Right-click a value (or press Ctrl/⌘+E) to exclude it without deleting it.</p>}
     </div>
   );
 }
@@ -201,6 +211,10 @@ function XYGrid({ table, update, fixed }: { table: XYTable; update: Update; fixe
   const addDs = () => update((t) => ({ ...(t as XYTable), datasets: [...(t as XYTable).datasets, { id: uid("d"), name: `Data set ${String.fromCharCode(65 + (t as XYTable).datasets.length)}`, values: Array.from({ length: R }, () => []) }] }));
   const removeDs = (d: number) => update((t) => ({ ...(t as XYTable), datasets: (t as XYTable).datasets.filter((_, i) => i !== d) }));
   const cols = 1 + table.datasets.length * R;
+  const cellKey = (col: number, row: number) => {
+    const d = table.datasets[Math.floor((col - 1) / R)];
+    return d ? xyKey(d.id, (col - 1) % R, row) : "";
+  };
 
   return (
     <div className="grid-wrap">
@@ -233,14 +247,45 @@ function XYGrid({ table, update, fixed }: { table: XYTable; update: Update; fixe
             <tr key={ri}>
               <td className="rownum">{ri + 1}</td>
               {Array.from({ length: cols }, (_, ci) => (
-                <NumCell key={ci} col={ci} row={ri} value={get(ci, ri)} onCommit={(v) => set(ci, ri, v)} onPaste={(b) => paste(ci, ri, b)} />
+                <NumCell key={ci} col={ci} row={ri} value={get(ci, ri)} onCommit={(v) => set(ci, ri, v)} onPaste={(b) => paste(ci, ri, b)} excluded={ci > 0 ? isExcluded(table, cellKey(ci, ri)) : undefined} onToggleExclude={ci > 0 && cellKey(ci, ri) ? () => update((t) => toggleExclusion(t, cellKey(ci, ri))) : undefined} />
               ))}
               <td />
             </tr>
           ))}
         </tbody>
       </table>
-      {!fixed && <p className="hint">X values for dose-response curves should be log10 of concentration (for example −7 for 100 nM). Replicates go side by side.</p>}
+      <ExclusionLog table={table} update={update} />
+      {!fixed && <p className="hint">X values for dose-response curves should be log10 of concentration (for example −7 for 100 nM). Replicates go side by side. Right-click a Y value (or press Ctrl/⌘+E) to exclude it without deleting it.</p>}
+    </div>
+  );
+}
+
+/** Lists every excluded value with when and why, so exclusions are never silent. */
+function ExclusionLog({ table, update }: { table: DataTable; update: Update }) {
+  if (!table.excluded?.length) return null;
+  return (
+    <div className="exclusion-log">
+      <strong>Excluded values ({table.excluded.length})</strong> <span className="note">kept in the table, left out of graphs and analyses</span>
+      <table>
+        <tbody>
+          {table.excluded.map((e) => {
+            const d = describeExclusion(table, e.key);
+            return (
+              <tr key={e.key}>
+                <td>{d.where}</td>
+                <td className="num">{d.value ?? ""}</td>
+                <td>{e.at ? new Date(e.at).toLocaleString() : ""}</td>
+                <td>
+                  <input placeholder="Reason (optional)" value={e.reason ?? ""} onChange={(ev) => update((t) => setExclusionReason(t, e.key, ev.target.value), `reason-${e.key}`)} aria-label="Reason for excluding" />
+                </td>
+                <td>
+                  <button className="link" onClick={() => update((t) => toggleExclusion(t, e.key))}>Put back</button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }

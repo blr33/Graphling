@@ -3,6 +3,17 @@
 
 export type Cell = number | null;
 
+/**
+ * A value left out of graphs and analyses without deleting it. The value stays in the
+ * table (shown struck through) and the record keeps when and why it was excluded.
+ * key: "columnId:row" in column tables, "datasetId:replicate:row" in XY tables.
+ */
+export interface Exclusion {
+  key: string;
+  reason?: string;
+  at: string;
+}
+
 export interface ColumnTable {
   id: string;
   kind: "column";
@@ -13,6 +24,8 @@ export interface ColumnTable {
   controlId?: string;
   /** Optional row titles (genes, conditions, wells). Heat maps use them as row labels. */
   rowNames?: string[];
+  /** Values left out of graphs and analyses (kept in the table). */
+  excluded?: Exclusion[];
   /** Set when the table is built from an imported file by a saved recipe. */
   import?: TableImport;
 }
@@ -27,6 +40,8 @@ export interface XYTable {
   replicates: number;
   /** Each data set holds `replicates` sub-columns of Y values, aligned with x. */
   datasets: { id: string; name: string; values: Cell[][] }[];
+  /** Values left out of graphs and analyses (kept in the table). */
+  excluded?: Exclusion[];
   import?: TableImport;
 }
 

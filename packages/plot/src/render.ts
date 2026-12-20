@@ -1,4 +1,5 @@
 import { describe } from "@graphling/stats";
+import { withoutExcluded } from "./exclusions";
 import { DEFAULT_HEATMAP, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
 import { brokenScale, linearScale, logScale, type Scale, type ScaleBreak } from "./scale";
 import { PALETTES, mapColor, palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
@@ -121,7 +122,9 @@ function swarm(ys: number[], diameter: number, maxHalf: number): number[] {
   return xs;
 }
 
-export function renderGraph(spec: GraphSpec, table: DataTable, extras: RenderExtras = {}): Rendered {
+export function renderGraph(spec: GraphSpec, table0: DataTable, extras: RenderExtras = {}): Rendered {
+  // Excluded values stay in the table but are not drawn.
+  const table = withoutExcluded(table0);
   if (table.kind === "column" && spec.kind === "heatmap") return renderHeatmap(spec, table, extras);
   return table.kind === "column" ? renderColumn(spec, table, extras) : renderXY(spec, table, extras);
 }

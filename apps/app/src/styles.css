@@ -409,3 +409,9 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .opts code { font-size: 11px; }
 .param-grid { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text, #222); }
 .param-grid input[type="number"] { width: 70px; margin-left: 2px; }
+
+.grid td.excluded input { text-decoration: line-through; color: #1f5fbf; font-style: italic; }
+.exclusion-log { margin: 10px 0; font-size: 12px; }
+.exclusion-log table { border-collapse: collapse; margin-top: 4px; }
+.exclusion-log td { padding: 2px 8px 2px 0; }
+.exclusion-log input { font-size: 12px; width: 220px; }
