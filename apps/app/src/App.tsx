@@ -9,6 +9,8 @@ import {
   newXYTable,
   PALETTES,
   STYLES,
+  importPrism,
+  importPzfx,
   renderGraph,
   applyRecipe,
   type Analysis,
@@ -276,9 +278,37 @@ export function App() {
   };
 
   /** Files dropped or chosen are added under Files and opened as tables to inspect. No graph is made until one is chosen. */
-  const importFiles = async (files: FileList | File[]) => {
+  const importFiles = async (files0: FileList | File[]) => {
+    // Prism files become data tables straight away; everything else goes through the CSV inspector.
+    const all = Array.from(files0);
+    const prismFiles = all.filter((f) => /\.(pzfx|prism)$/i.test(f.name));
+    const files = all.filter((f) => !prismFiles.includes(f));
+    if (prismFiles.length) {
+      const tables: DataTable[] = [];
+      const notes: string[] = [];
+      for (const f of prismFiles) {
+        try {
+          if (f.size > 100 * 1024 * 1024) throw new Error("larger than 100 MB");
+          const r = /\.pzfx$/i.test(f.name) ? importPzfx(await f.text()) : importPrism(new Uint8Array(await f.arrayBuffer()));
+          tables.push(...r.tables);
+          notes.push(...r.warnings.map((w) => `${f.name}: ${w}`));
+        } catch (e) {
+          notes.push(`${f.name}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      if (tables.length) {
+        const base = start === "project" && !project.tables.length && !project.sources?.length ? emptyProject() : project;
+        const next = { ...base, tables: [...base.tables, ...tables] };
+        if (base === project) update(() => next);
+        else replace(next);
+        setStart(null);
+        setSel({ type: "table", id: tables[0].id });
+      }
+      setMessage(`Opened ${tables.length} table${tables.length === 1 ? "" : "s"} from Prism (data only; Prism graphs and analyses are not read).${notes.length ? " " + notes.join(" ") : ""}`);
+      if (!files.length) return;
+    }
     const { ok, skipped } = await readDataFiles(files);
-    if (skipped.length) setMessage(`Skipped ${skipped.join(", ")}: Graphling imports CSV, TSV and TXT files. Export FCS data from FlowJo or similar as CSV first.`);
+    if (skipped.length) setMessage(`Skipped ${skipped.join(", ")}: Graphling imports CSV, TSV and TXT files and Prism .pzfx and .prism files. Export FCS data from FlowJo or similar as CSV first.`);
     const added: SourceFile[] = ok.map((f) => ({ id: uid("s"), name: f.name, text: f.text, importedAt: new Date().toISOString() }));
     if (!added.length) return;
     const base = start === "project" && !project.tables.length && !project.sources?.length ? emptyProject() : project;
@@ -362,6 +392,7 @@ export function App() {
       { id: "open", label: "Open project…", hint: "file load", run: open },
       { id: "examples", label: "Open example data…", hint: "sample demo nature science cell", run: () => setExamples(true) },
       { id: "import", label: "Import a CSV file…", hint: "drop data file flow cytometry fcs flowjo", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
+      { id: "import-prism", label: "Open a Prism file (.pzfx or .prism)…", hint: "graphpad prism pzfx import data tables", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
       { id: "ai", label: "AI assistant settings…", hint: "api key anthropic claude", run: () => setAiSettings(true) },
       { id: "save", label: "Save project…", hint: "file", run: save },
       { id: "layout", label: "New layout page", hint: "figure arrange panels page", run: () => newLayoutPage() },
@@ -503,6 +534,7 @@ export function App() {
         { label: "New project…", run: () => setStart("project") },
         { label: "New data table…", run: () => setStart("table") },
         { label: "Import CSV file…", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
+        { label: "Open Prism file (.pzfx, .prism)…", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
         "sep",
         { label: "Open…", run: open, shortcut: "Mod+O" },
         { label: "Open example data…", run: () => setExamples(true) },

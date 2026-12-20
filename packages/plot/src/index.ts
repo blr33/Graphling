@@ -8,3 +8,4 @@ export * from "./page";
 export * from "./validate";
 export * from "./csvimport";
 export * from "./exclusions";
+export * from "./prismfile";

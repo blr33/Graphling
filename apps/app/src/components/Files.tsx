@@ -38,7 +38,7 @@ export function DropBox(props: { onFiles: (files: FileList) => void }) {
     >
       <span className="plus">+</span>
       <span>Drop CSV files</span>
-      <input ref={input} type="file" accept=".csv,.tsv,.txt" multiple hidden onChange={(e) => e.target.files?.length && (props.onFiles(e.target.files), (e.target.value = ""))} />
+      <input ref={input} type="file" accept=".csv,.tsv,.txt,.pzfx,.prism" multiple hidden onChange={(e) => e.target.files?.length && (props.onFiles(e.target.files), (e.target.value = ""))} />
     </div>
   );
 }
