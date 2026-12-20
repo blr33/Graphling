@@ -99,6 +99,20 @@ export interface Analysis {
     paired?: boolean;
     welch?: boolean;
     posthoc?: "Tukey" | "Dunnett" | "none";
+    /** Curve fits: the model id from the stats package (default: four-parameter log(agonist) vs. response). */
+    model?: string;
+    /** Curve fits: weighting of each point. */
+    weighting?: "none" | "1/Y" | "1/Y2";
+    /** Curve fits: parameters held at a constant value, by name. */
+    fixed?: Record<string, number>;
+    /** Curve fits: "profile" (default) or "asymptotic" confidence intervals. */
+    ci?: "profile" | "asymptotic";
+    /** Curve fits: parameters shared by all data sets (a global fit). */
+    shared?: string[];
+    /** Curve fits: test whether these parameters differ between data sets (extra-sum-of-squares F test). */
+    compareParams?: string[];
+    /** Curve fits: also fit this second model and compare the two (F test if nested, and AICc). */
+    compareModel?: string;
   };
 }
 

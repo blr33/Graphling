@@ -1,11 +1,18 @@
 import type { Analysis, AnalysisType, Bracket, DataTable, FitCurve, XYTable } from "@graphling/plot";
 import {
+  compareFits,
+  curveModel,
+  CURVE_MODELS,
   describe,
+  fitCurve,
+  fitGlobal,
   formatP,
-  fourParamLogistic,
   linearRegression,
   mannWhitney,
-  nonlinearFit,
+  type CurveFit,
+  type CurveFitOptions,
+  type CurveModel,
+  type ParamResult,
   oneWayAnova,
   pairedTTest,
   pairs,
@@ -47,7 +54,7 @@ export const COLUMN_ANALYSES: AnalysisChoice[] = [
 
 export const XY_ANALYSES: AnalysisChoice[] = [
   { type: "linear", label: "Linear regression", description: "Fits a straight line and reports the slope, intercept and R²." },
-  { type: "fourpl", label: "Dose-response curve (four parameters)", description: "Fits a sigmoidal curve to log(concentration) data and reports the EC50." },
+  { type: "fourpl", label: "Nonlinear regression (curve fit)", description: "Dose-response (EC50, IC50), enzyme kinetics, binding, exponential decay and growth. Profile-likelihood confidence intervals, global fits and model comparison." },
 ];
 
 const fmt = (v: number, digits = 4) => {
@@ -172,6 +179,7 @@ function runColumn(a: Analysis, table: Extract<DataTable, { kind: "column" }>, o
 
 function runXY(a: Analysis, table: XYTable, out: AnalysisOutput): AnalysisOutput {
   if (a.type !== "linear" && a.type !== "fourpl") throw new Error("This analysis needs a column table.");
+  if (a.type === "fourpl") return runCurveFit(a, table, out);
   const parts: string[] = [];
   table.datasets.forEach((ds, di) => {
     const pts = pairs(table.x, ds.values);
@@ -191,19 +199,6 @@ function runXY(a: Analysis, table: XYTable, out: AnalysisOutput): AnalysisOutput
         );
         out.fits.push({ datasetIndex: di, f: (x) => r.intercept + r.slope * x });
         parts.push(`${ds.name}: slope ${fmt(r.slope)} (P = ${formatP(r.p)})`);
-      } else {
-        const r = nonlinearFit(fourParamLogistic, pts);
-        r.params.forEach((p, i) => out.rows.push({ label: p, value: `${fmt(r.values[i])} (95% CI ${fmt(r.ci[i][0])} to ${fmt(r.ci[i][1])})` }));
-        out.rows.push(
-          { label: "EC50", value: fmt(r.derived.EC50) },
-          { label: "R squared", value: fmt(r.rSquared) },
-          { label: "Sum of squares", value: fmt(r.ssr) },
-          { label: "Degrees of freedom", value: String(r.df) },
-          { label: "Converged", value: r.converged ? "Yes" : "No — check the data and starting values" },
-        );
-        const v = r.values;
-        out.fits.push({ datasetIndex: di, f: (x) => fourParamLogistic.f(x, v) });
-        parts.push(`${ds.name}: EC50 ${fmt(r.derived.EC50)} (LogEC50 ${fmt(v[2])})`);
       }
     } catch (e) {
       out.rows.push({ label: "Could not fit", value: e instanceof Error ? e.message : String(e) });
@@ -211,8 +206,154 @@ function runXY(a: Analysis, table: XYTable, out: AnalysisOutput): AnalysisOutput
   });
   out.summary = parts.join("; ") + ".";
   out.assumptions =
-    a.type === "linear"
-      ? ["The relationship between X and Y is a straight line.", "The scatter of points around the line follows a normal distribution with the same spread everywhere.", "X values are known exactly."]
-      : ["X values are the logarithm (base 10) of concentration.", "The response follows a sigmoidal curve with a bottom and top plateau.", "Scatter around the curve follows a normal distribution with the same spread everywhere."];
+    ["The relationship between X and Y is a straight line.", "The scatter of points around the line follows a normal distribution with the same spread everywhere.", "X values are known exactly."];
+  return out;
+}
+
+/** Pairs where the first model is a special case of the second, so the extra-sum-of-squares F test applies. */
+const NESTED: [string, string][] = [
+  ["log_agonist_3pl", "log_agonist_4pl"],
+  ["log_inhibitor_3pl", "log_inhibitor_4pl"],
+  ["log_agonist_4pl", "log_agonist_5pl"],
+  ["log_agonist_normalized", "log_agonist_4pl"],
+  ["log_inhibitor_normalized", "log_inhibitor_4pl"],
+  ["one_phase_decay", "two_phase_decay"],
+  ["michaelis_menten", "substrate_inhibition"],
+  ["one_site_specific", "one_site_total"],
+];
+
+export function nestedPair(a: string, b: string): [string, string] | null {
+  for (const [s, c] of NESTED) {
+    if (s === a && c === b) return [a, b];
+    if (s === b && c === a) return [b, a];
+  }
+  return null;
+}
+
+export const CURVE_MODEL_LIST = CURVE_MODELS;
+
+const ciText = (ci: [number, number]) => {
+  const lo = ci[0] === -Infinity ? "−∞ (not bounded)" : fmt(ci[0]);
+  const hi = ci[1] === Infinity ? "+∞ (not bounded)" : fmt(ci[1]);
+  return `${lo} to ${hi}`;
+};
+
+function paramRows(out: AnalysisOutput, params: ParamResult[], derived: CurveFit["derived"], ciLabel: string, sharedNames: string[] = []) {
+  for (const p of params) {
+    if (p.fixed) out.rows.push({ label: p.name, value: `${fmt(p.value)} (held constant)` });
+    else out.rows.push({ label: `${p.name}${sharedNames.includes(p.name) ? " (shared)" : ""}`, value: `${fmt(p.value)} ± ${fmt(p.se)} (SE); ${ciLabel} ${ciText(p.ci)}` });
+  }
+  for (const d of derived) out.rows.push({ label: d.name, value: `${fmt(d.value)}; ${ciLabel} ${ciText(d.ci)}` });
+}
+
+function runCurveFit(a: Analysis, table: XYTable, out: AnalysisOutput): AnalysisOutput {
+  const model: CurveModel = curveModel(a.options.model);
+  const opts: CurveFitOptions = { weighting: a.options.weighting ?? "none", fixed: a.options.fixed ?? {}, ci: a.options.ci ?? "profile" };
+  const sets = table.datasets.map((ds) => ({ name: ds.name, pts: pairs(table.x, ds.values) })).filter((s) => s.pts.length > 0);
+  const shared = (a.options.shared ?? []).filter((p) => model.params.includes(p) && !(p in (opts.fixed ?? {})));
+  const compareParams = (a.options.compareParams ?? []).filter((p) => model.params.includes(p) && !(p in (opts.fixed ?? {})));
+  const parts: string[] = [];
+
+  out.rows.push({ label: "Model", value: model.name }, { label: "Equation", value: model.equation });
+  const fixedNames = Object.keys(opts.fixed ?? {}).filter((k) => model.params.includes(k));
+  if (fixedNames.length) out.rows.push({ label: "Held constant", value: fixedNames.map((k) => `${k} = ${fmt(opts.fixed![k])}`).join(", ") });
+  if (opts.weighting !== "none") out.rows.push({ label: "Weighting", value: opts.weighting === "1/Y2" ? "1/Y² (relative distances)" : "1/Y" });
+
+  if (shared.length && sets.length > 1) {
+    const g = fitGlobal(model, sets.map((s) => s.pts), shared, opts);
+    out.rows.push({ label: "Global fit", value: `${shared.join(", ")} shared by all ${sets.length} data sets; asymptotic 95% CIs` });
+    g.fits.forEach((f, di) => {
+      out.rows.push({ label: sets[di].name, value: "", heading: true });
+      paramRows(out, f.params, f.derived, "95% CI", shared);
+      out.fits.push({ datasetIndex: table.datasets.findIndex((d) => d.name === sets[di].name), f: (x) => model.f(x, f.values) });
+      const d = f.derived[0];
+      if (d) parts.push(`${sets[di].name}: ${d.name} ${fmt(d.value)}`);
+    });
+    out.rows.push({ label: "Global fit", value: "", heading: true }, { label: "Sum of squares", value: fmt(g.ss) }, { label: "Degrees of freedom", value: String(g.df) }, { label: "AICc", value: fmt(g.aicc) });
+  } else {
+    sets.forEach((s) => {
+      const di = table.datasets.findIndex((d) => d.name === s.name);
+      out.rows.push({ label: s.name, value: "", heading: true });
+      try {
+        const r = fitCurve(model, s.pts, opts);
+        const ciLabel = r.ciMethod === "profile" ? "95% CI (profile likelihood)" : "95% CI";
+        paramRows(out, r.params, r.derived, ciLabel);
+        out.rows.push(
+          { label: "R squared", value: fmt(r.rSquared) },
+          { label: opts.weighting === "none" ? "Sum of squares" : "Weighted sum of squares", value: fmt(r.ss) },
+          { label: "Sy.x", value: fmt(r.syx) },
+          { label: "Degrees of freedom", value: String(r.df) },
+          { label: "AICc", value: fmt(r.aicc) },
+          { label: "Converged", value: r.converged ? "Yes" : "No — check the data and the model" },
+        );
+        const unbounded = r.params.filter((p) => !p.fixed && (!Number.isFinite(p.ci[0]) || !Number.isFinite(p.ci[1])));
+        if (unbounded.length)
+          out.rows.push({ label: "Note", value: `The data do not define ${unbounded.map((p) => p.name).join(" or ")} on one side. Add points nearer that end of the curve, or hold it constant.` });
+        const v = r.values;
+        out.fits.push({ datasetIndex: di, f: (x) => model.f(x, v) });
+        const d = r.derived[0];
+        parts.push(d ? `${s.name}: ${d.name} ${fmt(d.value)} (95% CI ${ciText(d.ci)})` : `${s.name}: R² ${fmt(r.rSquared)}`);
+
+        if (a.options.compareModel && a.options.compareModel !== model.id) {
+          const other = curveModel(a.options.compareModel);
+          const r2 = fitCurve(other, s.pts, { ...opts, ci: "asymptotic", fixed: {} });
+          const nest = nestedPair(model.id, other.id);
+          out.rows.push({ label: `Compared with: ${other.name}`, value: "", heading: true });
+          if (nest) {
+            const [simple, complex] = nest[0] === model.id ? [r, r2] : [r2, r];
+            const c = compareFits(simple, complex);
+            const simpleName = curveModel(nest[0]).name;
+            const complexName = curveModel(nest[1]).name;
+            out.rows.push(
+              { label: "Extra-sum-of-squares F test", value: `F (${c.dfn}, ${c.dfd}) = ${fmt(c.f)}, ${pLine(c.p)}` },
+              { label: "Preferred model (F test)", value: c.p < 0.05 ? complexName : simpleName },
+            );
+            out.rows.push({ label: "AICc", value: `probability ${fmt(c.probComplex * 100, 3)}% that ${complexName} is correct` });
+          } else {
+            const c = compareFits(r2, r);
+            out.rows.push(
+              { label: "AICc difference", value: `${fmt(c.deltaAicc)} (negative favours ${model.name})` },
+              { label: "AICc", value: `probability ${fmt(c.probComplex * 100, 3)}% that ${model.name} is correct` },
+              { label: "F test", value: "Not used: the models are not nested" },
+            );
+          }
+        }
+      } catch (e) {
+        out.rows.push({ label: "Could not fit", value: e instanceof Error ? e.message : String(e) });
+      }
+    });
+  }
+
+  if (compareParams.length && sets.length > 1) {
+    try {
+      const sharedBase = shared.filter((p) => !compareParams.includes(p));
+      const together = fitGlobal(model, sets.map((s) => s.pts), [...sharedBase, ...compareParams], opts);
+      const apart = fitGlobal(model, sets.map((s) => s.pts), sharedBase, opts);
+      const c = compareFits(together, apart);
+      const what = compareParams.join(" and ");
+      out.rows.push(
+        { label: `Does ${what} differ between data sets?`, value: "", heading: true },
+        { label: "Null hypothesis", value: `${what} is the same for all data sets` },
+        { label: "Extra-sum-of-squares F test", value: `F (${c.dfn}, ${c.dfd}) = ${fmt(c.f)}, ${pLine(c.p)}` },
+        { label: "Conclusion", value: c.p < 0.05 ? `${what} differs between data sets` : `No significant difference in ${what}; one shared value fits the data` },
+        { label: "Shared value, if one fits all", value: compareParams.map((p) => `${p} = ${fmt(together.fits[0].values[model.params.indexOf(p)])}`).join(", ") },
+      );
+      parts.push(`${what} ${c.p < 0.05 ? "differs" : "does not differ significantly"} between data sets (P = ${formatP(c.p)})`);
+    } catch (e) {
+      out.rows.push({ label: "Comparison failed", value: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  out.summary = parts.length ? parts.join("; ") + "." : "No data to fit.";
+  out.assumptions = [
+    ...(model.xIsLog ? ["X values are the logarithm (base 10) of concentration."] : []),
+    `The data follow the shape of the model: ${model.equation}.`,
+    opts.weighting === "none"
+      ? "Scatter around the curve follows a normal distribution with the same spread everywhere."
+      : `Scatter grows with Y, so each point is weighted by ${opts.weighting === "1/Y2" ? "1/Y²" : "1/Y"}, using its measured Y value.`,
+    opts.ci === "profile" && !shared.length
+      ? "Confidence intervals use profile likelihood: they can be asymmetric and say when the data do not bound a parameter."
+      : "Confidence intervals are asymptotic (best-fit value ± t × SE).",
+  ];
   return out;
 }

@@ -402,3 +402,10 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .welcome-later { margin-top: 18px; padding: 10px 12px; background: #fff7e6; border: 1px solid #f3d9a4; border-radius: 8px; }
 .welcome-main .start-foot { margin-top: auto; }
 .welcome-main .start-foot { padding-top: 12px; }
+
+.opts.single { grid-template-columns: 1fr; }
+.opts details { border-top: 1px solid var(--line); padding-top: 6px; }
+.opts summary { cursor: pointer; font-size: 12px; margin-bottom: 6px; }
+.opts code { font-size: 11px; }
+.param-grid { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text, #222); }
+.param-grid input[type="number"] { width: 70px; margin-left: 2px; }

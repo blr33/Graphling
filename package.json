@@ -14,7 +14,7 @@
     "build": "npm run build -w @graphling/app",
     "typecheck": "tsc -p packages/stats && tsc -p packages/plot && tsc -p apps/app",
     "test": "vitest run",
-    "reference": "python3 tools/reference/generate.py",
+    "reference": "python3 tools/reference/generate.py && python3 tools/reference/curvefit.py",
     "e2e": "node e2e/smoke.mjs"
   },
   "devDependencies": {
