@@ -24,9 +24,16 @@ try {
   await page.goto("http://localhost:4173/");
   await page.waitForSelector(".start");
   await page.screenshot({ path: `${out}/1-start.png` });
-  check((await page.locator(".type-card").count()) === 5, "start screen lists five table types");
-  // Step 3 offers the journal styles; Create starts with a few starter values only.
-  check((await page.locator(".style-card").count()) === 4, "start screen offers Nature, Science, Cell and Classic styles");
+  check((await page.locator(".welcome-type").count()) === 8, "welcome window lists eight table types down the side");
+  check((await page.locator(".welcome-main h2").innerText()).startsWith("Column tables"), "Column is chosen first, with a heading that describes the table");
+  check((await page.locator(".format-diagram").count()) === 1, "a picture of the table layout is shown");
+  check((await page.locator("select[aria-label='Journal style'] option").count()) === 4, "start screen offers Nature, Science, Cell and Classic styles");
+  await page.click(".welcome-type:has-text('Grouped')");
+  check(await page.locator("button.primary:has-text('Create')").isDisabled(), "types planned for later can be read about but not created");
+  await page.click(".welcome-type:has-text('XY')");
+  check((await page.locator(".format-diagram tr.sub").count()) === 1, "XY with replicates shows Y1, Y2, Y3 subcolumns");
+  await page.screenshot({ path: `${out}/1b-start-xy.png` });
+  await page.click(".welcome-type:has-text('Column')");
   await page.click("button.primary:has-text('Create')");
   await page.waitForSelector(".graph-paper");
   check((await page.locator('.graph-svg [data-role="point"]').count()) === 6, "a new table starts with six starter values, not full example data");
@@ -184,6 +191,16 @@ try {
   await page.locator(".axis-grab.xcat").dblclick();
   await page.click(".popover .seg button:has-text('90°')");
   check((await page.locator('.graph-svg [data-role="xaxis"] text[transform*="rotate(-90"]').count()) === 5, "X labels can be set to 90°");
+  await page.keyboard.press("Escape");
+
+  // Y axis in two segments, from the Y axis options.
+  await page.locator(".axis-grab.y").dblclick({ position: { x: 6, y: 6 } });
+  await page.selectOption(".popover select[aria-label='Gaps']", "slash");
+  check((await page.locator('.graph-svg [data-role="axis-gap"]').count()) === 1, "choosing two segments breaks the Y axis");
+  check((await page.locator('.graph-svg [data-role="axis-break"]').count()) === 2, "slash marks are drawn at both ends of the gap");
+  await page.screenshot({ path: `${out}/9b-axis-gap.png` });
+  await page.selectOption(".popover select[aria-label='Gaps']", "none");
+  check((await page.locator('.graph-svg [data-role="axis-gap"]').count()) === 0, "one continuous axis again");
   await page.keyboard.press("Escape");
 
   // Layout tab: a page with every graph, rectangle selection, copy as vectors.

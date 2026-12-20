@@ -133,6 +133,18 @@ export interface AxisSpec {
   /** Category label angle on column graphs: "auto" turns labels 45° only when they do not fit. */
   labelAngle?: "auto" | 0 | 45 | 90;
   refLines?: RefLine[];
+  /** Y axis in two segments with a gap between them; absent or null means one continuous axis. */
+  gap?: AxisGap | null;
+}
+
+/** A break in an axis: values between `from` and `to` are left out. */
+export interface AxisGap {
+  from: number;
+  to: number;
+  /** How the ends of the two segments are drawn: plain ends, or short slanted marks. */
+  style: "straight" | "slash" | "backslash";
+  /** The lower segment's share of the axis length, in percent (10 to 90). */
+  lowerPercent: number;
 }
 
 /** A free text box, arrow or line placed on a graph or a layout page, in points. */

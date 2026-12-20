@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { DEFAULT_STYLE, STYLES, newColumnTable, newGraph, newXYTable, renderGraph, type GraphKind, type StyleName } from "@graphling/plot";
 import brand from "../../../../brand.json";
+import pkg from "../../package.json";
 
 export type TableKind = "column" | "xy";
 
@@ -12,20 +13,85 @@ export interface StartChoice {
   style: StyleName;
 }
 
+type AnyKind = TableKind | "grouped" | "contingency" | "survival" | "parts" | "multivar" | "nested";
+
 interface TableType {
-  kind: TableKind | "grouped" | "survival" | "contingency";
+  kind: AnyKind;
   name: string;
-  blurb: string;
-  example: string;
+  /** One sentence describing how the table is laid out, shown as the heading. */
+  heading: string;
+  /** What the table is usually used for. */
+  use: string;
   available: boolean;
+  /** A miniature of the table's layout. */
+  diagram: { head: string[]; sub?: string[]; rows: string[][] };
 }
 
 const TABLE_TYPES: TableType[] = [
-  { kind: "column", name: "Column", blurb: "Each column is a group. Compare groups with t tests or ANOVA.", example: "Control vs. three drugs", available: true },
-  { kind: "xy", name: "XY", blurb: "Each row has an X value and one or more Y values. Fit lines and curves.", example: "Dose-response, standard curves", available: true },
-  { kind: "grouped", name: "Grouped", blurb: "Two grouping variables, analyzed with two-way ANOVA.", example: "Genotype × treatment", available: false },
-  { kind: "survival", name: "Survival", blurb: "Time to an event, shown as Kaplan-Meier curves.", example: "Survival after treatment", available: false },
-  { kind: "contingency", name: "Contingency", blurb: "Counts in categories, analyzed with chi-square or Fisher's test.", example: "Responders vs. non-responders", available: false },
+  {
+    kind: "xy",
+    name: "XY",
+    heading: "XY tables: each point has an X value and a Y value",
+    use: "Dose-response curves, standard curves, time courses. Fit lines and curves, or interpolate unknowns.",
+    available: true,
+    diagram: { head: ["X", "Group A", "Group B"], rows: [["0.1", "12", "10"], ["1", "35", "22"], ["10", "81", "47"]] },
+  },
+  {
+    kind: "column",
+    name: "Column",
+    heading: "Column tables have one grouping variable: each group is a column",
+    use: "Control against one or more treatments. Compare groups with t tests, ANOVA or nonparametric tests.",
+    available: true,
+    diagram: { head: ["Control", "Drug 1", "Drug 2"], rows: [["4.1", "6.3", "7.9"], ["3.8", "5.9", "8.4"], ["4.4", "6.8", "7.2"]] },
+  },
+  {
+    kind: "grouped",
+    name: "Grouped",
+    heading: "Grouped tables have two grouping variables: one in the columns, one in the rows",
+    use: "Genotype by treatment, or several readouts per condition. Analyzed with two-way ANOVA.",
+    available: false,
+    diagram: { head: ["", "Wild type", "Knockout"], sub: ["", "Y1 Y2", "Y1 Y2"], rows: [["Vehicle", "· ·", "· ·"], ["Drug", "· ·", "· ·"]] },
+  },
+  {
+    kind: "contingency",
+    name: "Contingency",
+    heading: "Contingency tables count subjects in each combination of categories",
+    use: "Responders against non-responders. Analyzed with chi-square or Fisher's exact test.",
+    available: false,
+    diagram: { head: ["", "Responded", "Did not"], rows: [["Drug", "18", "7"], ["Placebo", "9", "16"]] },
+  },
+  {
+    kind: "survival",
+    name: "Survival",
+    heading: "Survival tables hold the time to an event for each subject",
+    use: "Kaplan-Meier curves and the log-rank test. 1 means the event happened, 0 means the subject was censored.",
+    available: false,
+    diagram: { head: ["Days", "Treated", "Control"], rows: [["12", "1", ""], ["30", "", "0"], ["41", "1", ""]] },
+  },
+  {
+    kind: "parts",
+    name: "Parts of whole",
+    heading: "Parts-of-whole tables hold values that add up to a total",
+    use: "Fractions of a population, shown as pie charts or stacked bars.",
+    available: false,
+    diagram: { head: ["", "Value"], rows: [["G1", "52"], ["S", "31"], ["G2/M", "17"]] },
+  },
+  {
+    kind: "multivar",
+    name: "Multiple variables",
+    heading: "Multiple-variable tables have one row per subject and one column per variable",
+    use: "Correlation matrices and multiple regression.",
+    available: false,
+    diagram: { head: ["Age", "Weight", "Dose"], rows: [["34", "71", "2"], ["51", "80", "4"], ["28", "62", "2"]] },
+  },
+  {
+    kind: "nested",
+    name: "Nested",
+    heading: "Nested tables split each group into subgroups",
+    use: "Several measurements from each animal or each culture, analyzed with nested t tests or nested ANOVA.",
+    available: false,
+    diagram: { head: ["Control", "Treated"], sub: ["Mouse 1 Mouse 2", "Mouse 3 Mouse 4"], rows: [["· ·", "· ·"], ["· ·", "· ·"]] },
+  },
 ];
 
 const GRAPHS: Record<TableKind, { kind: GraphKind; name: string }[]> = {
@@ -57,92 +123,211 @@ function Thumbnail({ table, graph, style }: { table: TableKind; graph: GraphKind
   return <div className="thumb" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen: () => void; onExamples: () => void; onCancel?: () => void; cancelLabel?: string }) {
-  const [table, setTable] = useState<TableKind>("column");
+/** A miniature of how the data table is laid out. */
+function FormatDiagram({ t, replicates }: { t: TableType; replicates: number }) {
+  const d = t.diagram;
+  const xyReps = t.kind === "xy" && replicates > 1;
+  return (
+    <table className="format-diagram" aria-label={`${t.name} table layout`}>
+      <thead>
+        <tr>
+          {d.head.map((h, i) => (
+            <th key={i}>{h}</th>
+          ))}
+        </tr>
+        {(d.sub || xyReps) && (
+          <tr className="sub">
+            {d.head.map((_, i) => (
+              <th key={i}>{xyReps ? (i === 0 ? "" : Array.from({ length: Math.min(replicates, 3) }, (_, k) => `Y${k + 1}`).join(" ") + (replicates > 3 ? " …" : "")) : d.sub![i]}</th>
+            ))}
+          </tr>
+        )}
+      </thead>
+      <tbody>
+        {d.rows.map((r, i) => (
+          <tr key={i}>
+            {r.map((c, j) => (
+              <td key={j}>{xyReps && j > 0 ? "· ".repeat(Math.min(replicates, 3)).trim() : c}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const TableIcon = () => (
+  <svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
+    <rect x="0.5" y="0.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" />
+    <path d="M0.5 4.5H15.5M5.5 0.5V13.5M10.5 0.5V13.5" stroke="currentColor" fill="none" />
+  </svg>
+);
+
+/**
+ * The welcome window: table types down the left, and on the right a description of the
+ * chosen table with a picture of its layout, the starting data and the options for it.
+ */
+export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen: () => void; onExamples: () => void; onTips?: () => void; onCancel?: () => void; cancelLabel?: string }) {
+  const [kind, setKind] = useState<AnyKind>("column");
   const [graph, setGraph] = useState<GraphKind>("scatter");
   const [data, setData] = useState<"starter" | "empty">("starter");
+  const [xyMode, setXyMode] = useState<"single" | "replicates">("replicates");
   const [replicates, setReplicates] = useState(3);
   const [style, setStyle] = useState<StyleName>(DEFAULT_STYLE);
-  const choice = (g: GraphKind = graph): StartChoice => ({ table, graph: g, data, replicates, style });
+  const t = TABLE_TYPES.find((x) => x.kind === kind)!;
+  const table: TableKind | null = t.available ? (t.kind as TableKind) : null;
+  const reps = kind === "xy" && xyMode === "single" ? 1 : replicates;
+  const choice = (g: GraphKind = graph): StartChoice | null => (table ? { table, graph: g, data, replicates: reps, style } : null);
+  const create = (g?: GraphKind) => {
+    const c = choice(g);
+    if (c) props.onCreate(c);
+  };
 
-  const chooseTable = (k: TableKind) => {
-    setTable(k);
-    setGraph(GRAPHS[k][0].kind);
+  const chooseTable = (k: AnyKind) => {
+    setKind(k);
+    if (k === "column" || k === "xy") setGraph(GRAPHS[k][0].kind);
   };
 
   return (
     <div className="start-backdrop">
-      <div className="start" role="dialog" aria-label="New project">
-        <header className="start-head">
-          <div>
-            <h1>{brand.name}</h1>
-            <p>{brand.tagline}</p>
+      <div className="start welcome" role="dialog" aria-label="New project">
+        <nav className="welcome-side" aria-label="Start">
+          <div className="welcome-brand">
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={34} height={34} />
+            <div>
+              <strong>{brand.name}</strong>
+              <span>Version {pkg.version}</span>
+            </div>
           </div>
-          <div className="start-head-actions">
-            <button className="link" onClick={props.onExamples}>Browse full examples…</button>
-            <button className="link" onClick={props.onOpen}>Open a project…</button>
-            {props.onCancel && <button className="link" onClick={props.onCancel}>{props.cancelLabel ?? "Cancel"}</button>}
-          </div>
-        </header>
-
-        <section className="start-step">
-          <h2><span className="step">1</span> What kind of data do you have?</h2>
-          <div className="type-grid">
-            {TABLE_TYPES.map((t) => (
-              <button
-                key={t.kind}
-                className={`type-card ${table === t.kind ? "selected" : ""}`}
-                disabled={!t.available}
-                onClick={() => t.available && chooseTable(t.kind as TableKind)}
-              >
-                <strong>{t.name}</strong>
-                <span>{t.blurb}</span>
-                <em>{t.available ? t.example : "Coming in a later version"}</em>
-              </button>
+          <h3>New table and graph</h3>
+          <ul>
+            {TABLE_TYPES.map((x) => (
+              <li key={x.kind}>
+                <button className={`welcome-type ${kind === x.kind ? "selected" : ""} ${x.available ? "" : "later"}`} onClick={() => chooseTable(x.kind)} aria-pressed={kind === x.kind}>
+                  <TableIcon />
+                  <span>{x.name}</span>
+                  {!x.available && <em>later</em>}
+                </button>
+              </li>
             ))}
-          </div>
-        </section>
+          </ul>
+          <h3>Open</h3>
+          <ul>
+            <li>
+              <button className="welcome-link" onClick={props.onOpen}>Open a project…</button>
+            </li>
+            <li>
+              <button className="welcome-link" onClick={props.onExamples}>Example datasets…</button>
+            </li>
+          </ul>
+          <h3>Learn</h3>
+          <ul>
+            {props.onTips && (
+              <li>
+                <button className="welcome-link" onClick={props.onTips}>Mouse and keyboard tips</button>
+              </li>
+            )}
+            <li>
+              <a className="welcome-link" href="https://github.com/blr33/Graphling#readme" target="_blank" rel="noreferrer">
+                Read the guide
+              </a>
+            </li>
+          </ul>
+        </nav>
 
-        <section className="start-step">
-          <h2><span className="step">2</span> How do you want to graph it?</h2>
-          <div className="graph-grid">
-            {GRAPHS[table].map((g) => (
-              <button key={g.kind} className={`graph-card ${graph === g.kind ? "selected" : ""}`} onClick={() => setGraph(g.kind)} onDoubleClick={() => props.onCreate(choice(g.kind))}>
-                <Thumbnail table={table} graph={g.kind} style={style} />
-                <span>{g.name}</span>
-              </button>
-            ))}
+        <section className="welcome-main">
+          <h2>{t.heading}</h2>
+          <p className="welcome-use">{t.use}</p>
+          <div className="welcome-picture">
+            <div>
+              <span className="caption">Table layout</span>
+              <FormatDiagram t={t} replicates={reps} />
+            </div>
+            {table && (
+              <div>
+                <span className="caption">First graph</span>
+                <Thumbnail table={table} graph={graph} style={style} />
+              </div>
+            )}
           </div>
-        </section>
 
-        <section className="start-step">
-          <h2><span className="step">3</span> Which journal style?</h2>
-          <div className="style-grid">
-            {(Object.keys(STYLES) as StyleName[]).map((n) => (
-              <button key={n} className={`style-card ${style === n ? "selected" : ""}`} onClick={() => setStyle(n)}>
-                <strong>{STYLES[n].label}</strong>
-                <span>{STYLES[n].note}</span>
-              </button>
-            ))}
-          </div>
-        </section>
+          {!table ? (
+            <p className="welcome-later">This table type is planned for a later version. Column and XY tables are available now.</p>
+          ) : (
+            <>
+              <fieldset>
+                <legend>Data table</legend>
+                <label className="radio">
+                  <input type="radio" name="start-data" checked={data === "empty"} onChange={() => setData("empty")} /> Enter or import data into a new, empty table
+                </label>
+                <label className="radio">
+                  <input type="radio" name="start-data" checked={data === "starter"} onChange={() => setData("starter")} /> Start with a few sample values to try things out
+                </label>
+                <button className="link" onClick={props.onExamples}>Or open a complete example dataset…</button>
+              </fieldset>
 
-        <footer className="start-foot">
-          <label className="radio">
-            <input type="radio" checked={data === "starter"} onChange={() => setData("starter")} /> A few starter values
-          </label>
-          <label className="radio">
-            <input type="radio" checked={data === "empty"} onChange={() => setData("empty")} /> Empty table
-          </label>
-          {table === "xy" && (
-            <label className="inline">
-              Replicate Y values per row
-              <input type="number" min={1} max={10} value={replicates} onChange={(e) => setReplicates(Math.max(1, Math.min(10, Number(e.target.value) || 1)))} />
-            </label>
+              <fieldset>
+                <legend>Options</legend>
+                {table === "xy" ? (
+                  <>
+                    <span className="opt-label">Y values:</span>
+                    <label className="radio">
+                      <input type="radio" name="start-y" checked={xyMode === "single"} onChange={() => setXyMode("single")} /> Enter one Y value for each point
+                    </label>
+                    <label className="radio">
+                      <input type="radio" name="start-y" checked={xyMode === "replicates"} onChange={() => setXyMode("replicates")} /> Enter
+                      <input
+                        type="number"
+                        aria-label="Replicate Y values per row"
+                        min={2}
+                        max={10}
+                        value={replicates}
+                        onFocus={() => setXyMode("replicates")}
+                        onChange={(e) => setReplicates(Math.max(2, Math.min(10, Number(e.target.value) || 2)))}
+                      />
+                      replicate values in side-by-side subcolumns
+                    </label>
+                  </>
+                ) : (
+                  <p className="opt-note">Enter replicate values stacked down each column. Mean, error bars and tests are calculated for you.</p>
+                )}
+                <div className="opt-row">
+                  <span className="opt-label">Graph:</span>
+                  <div className="welcome-graphs">
+                    {GRAPHS[table].map((g) => (
+                      <button key={g.kind} className={`graph-chip ${graph === g.kind ? "selected" : ""}`} onClick={() => setGraph(g.kind)} onDoubleClick={() => create(g.kind)}>
+                        {g.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="opt-row">
+                  <span className="opt-label">Style:</span>
+                  <select aria-label="Journal style" value={style} onChange={(e) => setStyle(e.target.value as StyleName)}>
+                    {(Object.keys(STYLES) as StyleName[]).map((n) => (
+                      <option key={n} value={n}>
+                        {STYLES[n].label}: {STYLES[n].note}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </fieldset>
+            </>
           )}
-          <span className="spacer" />
-          <button className="primary" onClick={() => props.onCreate(choice())}>Create</button>
-        </footer>
+
+          <footer className="start-foot">
+            {props.onTips && (
+              <button onClick={props.onTips} title="Mouse and keyboard tips">
+                Tips
+              </button>
+            )}
+            <span className="spacer" />
+            {props.onCancel && <button onClick={props.onCancel}>{props.cancelLabel ?? "Cancel"}</button>}
+            <button className="primary" disabled={!table} onClick={() => create()}>
+              Create
+            </button>
+          </footer>
+        </section>
       </div>
     </div>
   );

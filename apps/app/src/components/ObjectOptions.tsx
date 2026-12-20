@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, uid, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type SeriesFormat } from "@graphling/plot";
+import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, suggestGap, uid, type AxisGap, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type SeriesFormat } from "@graphling/plot";
 import { NumField } from "./FormatPanel";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
@@ -86,6 +86,7 @@ export function AxisOptions(props: { spec: GraphSpec; table: DataTable; axis: "x
           </div>
         </label>
       )}
+      {axis === "y" && ax.scale === "linear" && <GapOptions ax={ax} table={props.table} set={set} />}
       {(ax.min !== null || ax.max !== null || ax.tickInterval) && (
         <button className="link" onClick={() => set({ min: null, max: null, tickInterval: null })}>Reset to automatic range and ticks</button>
       )}
@@ -128,6 +129,56 @@ export function AxisOptions(props: { spec: GraphSpec; table: DataTable; axis: "x
 }
 
 /** A sensible first value for a new reference line: the middle of the visible range. */
+const GAP_CHOICES: [string, string][] = [
+  ["none", "One continuous axis"],
+  ["straight", "Two segments, plain gap"],
+  ["slash", "Two segments, / marks"],
+  ["backslash", "Two segments, \\ marks"],
+];
+
+/** Largest value in each group (column graphs) or data set (XY graphs). */
+function groupMaxima(table: DataTable): number[] {
+  const nums = (cells: unknown[]) => cells.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (table.kind === "column") return table.columns.map((c) => Math.max(...nums(c.values)));
+  return table.datasets.map((d) => Math.max(...nums(d.values.flat())));
+}
+
+/** Gaps: split the Y axis into two segments so very different values fit on one graph. */
+function GapOptions(props: { ax: AxisSpec; table: DataTable; set: (patch: Partial<AxisSpec>, c?: string) => void }) {
+  const { ax, set } = props;
+  const g = ax.gap ?? null;
+  const setGap = (patch: Partial<AxisGap>) => g && set({ gap: { ...g, ...patch } });
+  const bad = g && !(g.to > g.from);
+  return (
+    <div className="gap-options">
+      <label className="field wide">
+        <span>Gaps</span>
+        <select
+          aria-label="Gaps"
+          value={g ? g.style : "none"}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === "none") return set({ gap: null });
+            set({ gap: { ...(g ?? { ...suggestGap(groupMaxima(props.table)), lowerPercent: 50 }), style: v as AxisGap["style"] } });
+          }}
+        >
+          {GAP_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </label>
+      {g && (
+        <>
+          <div className="pair">
+            <NumField label="Gap from" value={g.from} placeholder="" onChange={(v) => v !== null && setGap({ from: v })} />
+            <NumField label="Gap to" value={g.to} placeholder="" onChange={(v) => v !== null && setGap({ to: v })} />
+          </div>
+          <NumField label="Lower segment (% of height)" value={g.lowerPercent} placeholder="50" onChange={(v) => setGap({ lowerPercent: v === null ? 50 : Math.max(10, Math.min(90, v)) })} />
+          <p className="note">{bad ? "\"Gap to\" must be larger than \"Gap from\"." : "Values between the two numbers are left out. The axis needs data above \"Gap to\"."}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function refDefault(spec: GraphSpec, axis: "x" | "y") {
   const ax = axis === "y" ? spec.yAxis : spec.xAxis;
   if (ax.min !== null && ax.max !== null) return Number(((ax.min + ax.max) / 2).toPrecision(3));

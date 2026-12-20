@@ -799,6 +799,7 @@ export function App() {
           onCreate={create}
           onOpen={open}
           onExamples={() => setExamples(true)}
+          onTips={() => setTips(true)}
           onCancel={project.tables.length ? () => setStart(null) : resume ? () => (replace(resume), setSel(resume.graphs[0] ? { type: "graph", id: resume.graphs[0].id } : { type: "table", id: resume.tables[0].id }), setStart(null)) : undefined}
           cancelLabel={project.tables.length ? "Cancel" : resume ? "Continue last project" : undefined}
         />

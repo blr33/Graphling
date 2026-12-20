@@ -1,6 +1,6 @@
 import { describe } from "@graphling/stats";
 import { DEFAULT_HEATMAP, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
-import { linearScale, logScale, type Scale } from "./scale";
+import { brokenScale, linearScale, logScale, type Scale, type ScaleBreak } from "./scale";
 import { PALETTES, mapColor, palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
 
 export interface Bracket {
@@ -36,7 +36,7 @@ export interface Layout {
   /** Center of each group's slot (column graphs), in graph coordinates. */
   slot: number;
   groups: { seriesId: string; cx: number; halfWidth: number; bounds: Rect }[];
-  yAxis: { min: number; max: number; log: boolean; region: Rect };
+  yAxis: { min: number; max: number; log: boolean; gap?: ScaleBreak; region: Rect };
   xAxis: { min: number; max: number; log: boolean; region: Rect } | null;
   /** The graph title's box, when there is a title. */
   title?: Rect;
@@ -126,7 +126,12 @@ export function renderGraph(spec: GraphSpec, table: DataTable, extras: RenderExt
   return table.kind === "column" ? renderColumn(spec, table, extras) : renderXY(spec, table, extras);
 }
 
-function makeScale(axis: GraphSpec["yAxis"], lo: number, hi: number, includeZero: boolean): Scale {
+function makeScale(axis: GraphSpec["yAxis"], lo: number, hi: number, includeZero: boolean, allowGap = false): Scale {
+  const g = axis.gap;
+  if (allowGap && g && axis.scale === "linear") {
+    const b = brokenScale(lo, hi, axis.min, axis.max, includeZero, Number(g.from), Number(g.to), Number(g.lowerPercent) / 100, axis.tickInterval);
+    if (b) return b;
+  }
   return axis.scale === "log10" ? logScale(lo, hi, axis.min, axis.max) : linearScale(lo, hi, axis.min, axis.max, includeZero, axis.tickInterval);
 }
 
@@ -226,13 +231,38 @@ function drawOverlays(svg: Svg, spec: GraphSpec, style: GraphStyle, plot: Rect, 
   drawPanelLabel(svg, spec, style);
 }
 
+/** The break of a two-segment axis, if the scale has one. */
+const scaleBreak = (s: Scale): ScaleBreak | undefined => (s as Scale & { brk?: ScaleBreak }).brk;
+
+/** Blanks the band between the two segments of a broken Y axis, so bars and lines show the break too. */
+function drawGapBand(svg: Svg, scale: Scale, plot: Rect) {
+  const b = scaleBreak(scale);
+  if (!b) return;
+  const yTop = plot.y + plot.h * (1 - b.t1);
+  const yBot = plot.y + plot.h * (1 - b.t0);
+  svg.rect(plot.x + 0.01, yTop, plot.w + 1, yBot - yTop, "#ffffff", "none", 0, ` data-role="axis-gap"`);
+}
+
 function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: GraphStyle) {
   const fs = spec.fontSize;
   const tickSize = tickFont(spec.yAxis, style, fs);
   const x = plot.x;
   const lw = style.axisLineWidth;
   svg.raw(`<g data-role="yaxis">`);
-  svg.line(x, plot.y, x, plot.y + plot.h, "#000000", lw);
+  const b = scaleBreak(scale);
+  if (b) {
+    const yTop = plot.y + plot.h * (1 - b.t1);
+    const yBot = plot.y + plot.h * (1 - b.t0);
+    svg.line(x, plot.y, x, yTop, "#000000", lw);
+    svg.line(x, yBot, x, plot.y + plot.h, "#000000", lw);
+    const gs = spec.yAxis.gap?.style;
+    if (gs === "slash" || gs === "backslash") {
+      // Short slanted marks across the axis at both ends of the gap.
+      const d = Math.max(2.5, fs * 0.4);
+      const k = gs === "slash" ? 1 : -1;
+      for (const y of [yTop, yBot]) svg.line(x - d, y + k * d * 0.5, x + d, y - k * d * 0.5, "#000000", lw, ` data-role="axis-break"`);
+    }
+  } else svg.line(x, plot.y, x, plot.y + plot.h, "#000000", lw);
   const tl = style.tickDirection === "out" ? -tickLen(spec.yAxis, style) : tickLen(spec.yAxis, style);
   let labelW = 0;
   for (const t of scale.ticks) {
@@ -240,7 +270,14 @@ function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: G
     svg.line(x, y, x + tl, y, "#000000", lw);
     const label = scale.format(t);
     labelW = Math.max(labelW, textWidth(label, tickSize));
-    svg.text(x - Math.max(0, -tl) - style.tickLabelGap, y + tickSize * 0.35, label, tickSize, "end");
+    // Labels on either side of a narrow gap are pushed apart so they do not touch.
+    let nudge = 0;
+    if (b) {
+      const push = Math.max(0, (tickSize * 1.05 - plot.h * (b.t1 - b.t0)) / 2);
+      if (Math.abs(t - b.from) < 1e-9) nudge = push;
+      else if (Math.abs(t - b.to) < 1e-9) nudge = -push;
+    }
+    svg.text(x - Math.max(0, -tl) - style.tickLabelGap, y + nudge + tickSize * 0.35, label, tickSize, "end");
   }
   if (spec.yAxis.title) {
     const tx = x - Math.max(0, -tl) - style.tickLabelGap - labelW - style.axisTitleGap;
@@ -289,7 +326,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   if (bracketRows && spec.yAxis.max === null && spec.yAxis.scale === "linear") hi = hi + (hi - Math.min(lo, 0)) * 0.1 * bracketRows;
   // Room for the numbers printed above each group.
   if (spec.valueLabels?.show && spec.yAxis.max === null && spec.yAxis.scale === "linear") hi = hi + (hi - Math.min(lo, 0)) * (spec.valueLabels.angle ? 0.15 : 0.08);
-  const yScale = makeScale(spec.yAxis, lo, hi, spec.yAxis.scale === "linear" && lo >= 0);
+  const yScale = makeScale(spec.yAxis, lo, hi, spec.yAxis.scale === "linear" && lo >= 0, true);
 
   // Horizontal layout.
   const slot = spec.plotWidth / n;
@@ -468,6 +505,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     }
   }
 
+  drawGapBand(svg, yScale, plot);
   drawYAxis(svg, yScale, plot, spec, style);
   svg.raw(`<g data-role="xaxis">`);
   const xAxisY = yScale.log || yScale.min >= 0 || yScale.max <= 0 ? plot.y + plot.h : Y(0);
@@ -499,7 +537,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     plot,
     slot,
     groups,
-    yAxis: { min: yScale.min, max: yScale.max, log: yScale.log, region: { x: style.margin, y: plot.y, w: plot.x - style.margin, h: plot.h } },
+    yAxis: { min: yScale.min, max: yScale.max, log: yScale.log, gap: scaleBreak(yScale), region: { x: style.margin, y: plot.y, w: plot.x - style.margin, h: plot.h } },
     xAxis: null,
   });
 }
@@ -732,7 +770,7 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   });
   if (!Number.isFinite(xlo)) [xlo, xhi, ylo, yhi] = [0, 1, 0, 1];
   const xScale = makeScale(spec.xAxis, xlo, xhi, false);
-  const yScale = makeScale(spec.yAxis, ylo, yhi, spec.yAxis.scale === "linear" && ylo >= 0);
+  const yScale = makeScale(spec.yAxis, ylo, yhi, spec.yAxis.scale === "linear" && ylo >= 0, true);
   const left = style.margin + yAxisWidth(yScale, style, spec);
   const top = topMargin(spec, style, fs);
   const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
@@ -812,6 +850,7 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
     }
   });
 
+  drawGapBand(svg, yScale, plot);
   drawYAxis(svg, yScale, plot, spec, style);
   // X axis.
   svg.raw(`<g data-role="xaxis">`);
@@ -836,7 +875,7 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
     plot,
     slot: 0,
     groups,
-    yAxis: { min: yScale.min, max: yScale.max, log: yScale.log, region: { x: style.margin, y: plot.y, w: plot.x - style.margin, h: plot.h } },
+    yAxis: { min: yScale.min, max: yScale.max, log: yScale.log, gap: scaleBreak(yScale), region: { x: style.margin, y: plot.y, w: plot.x - style.margin, h: plot.h } },
     xAxis: { min: xScale.min, max: xScale.max, log: xScale.log, region: { x: plot.x, y: plot.y + plot.h, w: plot.w, h: height - plot.y - plot.h } },
   });
 }

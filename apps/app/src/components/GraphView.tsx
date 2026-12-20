@@ -100,6 +100,12 @@ export function GraphView(p: Props) {
   const valueAt = (axis: "x" | "y", pos: number) => {
     const ax = axis === "y" ? layout.yAxis : layout.xAxis!;
     const t = axis === "y" ? (plot.y + plot.h - pos) / plot.h : (pos - plot.x) / plot.w;
+    const g = axis === "y" ? layout.yAxis.gap : undefined;
+    if (g) {
+      // Two-segment axis: each segment is linear on its own.
+      const v = t <= g.t0 ? ax.min + (t / g.t0) * (g.from - ax.min) : t >= g.t1 ? g.to + ((t - g.t1) / (1 - g.t1)) * (ax.max - g.to) : g.from;
+      return Number(v.toPrecision(3));
+    }
     const v = ax.log ? Math.pow(10, Math.log10(ax.min) + t * (Math.log10(ax.max) - Math.log10(ax.min))) : ax.min + t * (ax.max - ax.min);
     return Number(v.toPrecision(3));
   };
@@ -150,6 +156,18 @@ export function GraphView(p: Props) {
     const ax = layout.yAxis;
     const t0 = (plot.y + plot.h - start.y) / plot.h;
     if (t0 <= 0.05) return;
+    const g = ax.gap;
+    if (g) {
+      // On a two-segment axis, dragging the upper segment stretches that segment only.
+      if (t0 <= g.t1 + 0.02) return;
+      const v0 = g.to + ((t0 - g.t1) / (1 - g.t1)) * (ax.max - g.to);
+      drag("yaxis", (pt) => {
+        const t = Math.max(g.t1 + 0.02, (plot.y + plot.h - pt.y) / plot.h);
+        const max = g.to + ((v0 - g.to) * (1 - g.t1)) / (t - g.t1);
+        p.update((s) => ({ ...s, yAxis: { ...s.yAxis, max: Number(max.toPrecision(3)) } }), "yaxis");
+      })(e);
+      return;
+    }
     const v0 = ax.log ? Math.log10(ax.min) + t0 * (Math.log10(ax.max) - Math.log10(ax.min)) : ax.min + t0 * (ax.max - ax.min);
     const lo = ax.log ? Math.log10(ax.min) : ax.min;
     drag("yaxis", (pt) => {
