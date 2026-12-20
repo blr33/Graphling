@@ -9,7 +9,10 @@ import {
   newXYTable,
   PALETTES,
   STYLES,
+  copyStyle,
   importPrism,
+  pasteStyle,
+  type CopiedStyle,
   importPzfx,
   renderGraph,
   applyRecipe,
@@ -266,6 +269,27 @@ export function App() {
     }
   };
 
+  // Copy style / Paste style: formatting from one graph onto others (the current graph, or graphs selected on a layout).
+  const [copiedStyle, setCopiedStyle] = useState<CopiedStyle | null>(null);
+  const styleTargets = (): string[] => {
+    if (currentGraph) return [currentGraph.id];
+    if (currentLayout) return currentLayout.items.filter((i) => i.kind === "graph" && layoutSel.includes(i.id)).map((i) => (i as { graphId: string }).graphId);
+    return [];
+  };
+  const copyGraphStyle = () => {
+    const id = styleTargets()[0];
+    const g = project.graphs.find((x) => x.id === id);
+    if (!g) return setMessage("Select a graph to copy its style.");
+    setCopiedStyle(copyStyle(g, table(g.tableId)));
+    setMessage(`Copied the style of “${g.name}”. Select other graphs and choose Edit → Paste style.`);
+  };
+  const pasteGraphStyle = () => {
+    const ids = styleTargets();
+    if (!copiedStyle || !ids.length) return setMessage(copiedStyle ? "Select a graph (or graphs on a layout) to paste the style onto." : "Copy a graph's style first (Edit → Copy style).");
+    update((p) => ({ ...p, graphs: p.graphs.map((g) => (ids.includes(g.id) ? pasteStyle(g, copiedStyle, p.tables.find((t) => t.id === g.tableId)) : g)) }));
+    setMessage(`Pasted the style of “${copiedStyle.from}” onto ${ids.length} graph${ids.length === 1 ? "" : "s"}. Undo reverses it.`);
+  };
+
   const doCopy = async () => {
     const t = target();
     if (!t) return;
@@ -393,6 +417,8 @@ export function App() {
       { id: "examples", label: "Open example data…", hint: "sample demo nature science cell", run: () => setExamples(true) },
       { id: "import", label: "Import a CSV file…", hint: "drop data file flow cytometry fcs flowjo", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
       { id: "import-prism", label: "Open a Prism file (.pzfx or .prism)…", hint: "graphpad prism pzfx import data tables", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
+      { id: "copy-style", label: "Copy style of this graph", hint: "format match panels magic", run: () => copyGraphStyle() },
+      { id: "paste-style", label: "Paste style onto this graph", hint: "format match panels magic apply", run: () => pasteGraphStyle() },
       { id: "ai", label: "AI assistant settings…", hint: "api key anthropic claude", run: () => setAiSettings(true) },
       { id: "save", label: "Save project…", hint: "file", run: save },
       { id: "layout", label: "New layout page", hint: "figure arrange panels page", run: () => newLayoutPage() },
@@ -429,7 +455,7 @@ export function App() {
       for (const p of PALETTES) c.push({ id: `pal-${p.name}`, label: `Colors: ${p.name}`, hint: "palette color scheme", run: () => ug((g) => ({ ...g, palette: p.name, series: {} })) });
     }
     return c;
-  }, [currentGraph, currentTable, project]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentGraph, currentTable, project, copiedStyle, currentLayout, layoutSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -437,6 +463,12 @@ export function App() {
       if (!mod) return;
       const key = e.key.toLowerCase();
       const inField = (e.target as HTMLElement).closest("input, textarea, select");
+      if (e.altKey && !inField && (e.code === "KeyC" || e.code === "KeyV")) {
+        e.preventDefault();
+        if (e.code === "KeyC") copyGraphStyle();
+        else pasteGraphStyle();
+        return;
+      }
       if (key === "c" && !inField && (currentGraph || currentLayout) && !window.getSelection()?.toString()) {
         e.preventDefault();
         doCopy();
@@ -554,6 +586,8 @@ export function App() {
         { label: "Redo", run: redo, shortcut: "Mod+Shift+Z", disabled: !canRedo },
         "sep",
         { label: currentLayout && layoutSel.length ? "Copy selection" : currentLayout ? "Copy layout" : "Copy graph", run: doCopy, shortcut: "Mod+C", disabled: !hasArt },
+        { label: "Copy style", run: copyGraphStyle, shortcut: "Mod+Alt+C", disabled: !styleTargets().length },
+        { label: copiedStyle ? `Paste style of “${copiedStyle.from}”` : "Paste style", run: pasteGraphStyle, shortcut: "Mod+Alt+V", disabled: !copiedStyle || !styleTargets().length },
         { label: "Select all groups", run: () => currentTable && setSelectedSeries(currentTable.kind === "column" ? currentTable.columns.map((x) => x.id) : currentTable.datasets.map((x) => x.id)), shortcut: "Mod+A", disabled: !currentGraph },
         "sep",
         { label: "Rename or delete: use the list on the left", run: () => undefined, disabled: true },

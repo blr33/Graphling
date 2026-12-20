@@ -15,7 +15,7 @@ export interface Menu {
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 /** Shows "Mod+S" as ⌘S on a Mac and Ctrl+S elsewhere. */
-export const keys = (s: string) => (isMac ? s.replace(/Mod\+/g, "⌘").replace(/Shift\+/g, "⇧") : s.replace(/Mod\+/g, "Ctrl+"));
+export const keys = (s: string) => (isMac ? s.replace(/Mod\+/g, "⌘").replace(/Shift\+/g, "⇧").replace(/Alt\+/g, "⌥") : s.replace(/Mod\+/g, "Ctrl+"));
 
 /**
  * A desktop-style menu bar (File, Edit, View…). Click a title to open it; while one is open,
