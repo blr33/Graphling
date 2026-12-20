@@ -14,10 +14,6 @@
   </p>
 </div>
 
-![Start screen: choose a data table type, then a graph type](assets/screenshot-start.png)
-
-![A dot plot with Dunnett's comparisons against a marked control](assets/screenshot-graph.png)
-
 ## Install
 
 Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the right file for your computer: on a Mac it checks whether you have Apple Silicon or an Intel processor (in Chrome, Edge and Firefox; Safari hides this, so Safari visitors get the universal Mac build, which runs on both).
