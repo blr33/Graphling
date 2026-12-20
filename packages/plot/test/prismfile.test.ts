@@ -124,6 +124,34 @@ describe("Prism 10 .prism files", () => {
     expect(col.columns.map((c) => [c.name, c.values])).toEqual([["Ctrl", [1, 2, 3]], ["Treated", [4, 5]]]);
   });
 
+  it("reads Prism 10/11 XY tables that use row titles instead of X values (layout of a real file)", () => {
+    // Mirrors a Prism 11 file: categorized sheet list, XY table whose X column is empty,
+    // row titles naming each condition, Prism's 1.5e+007 number style, and 20 padded rows.
+    const pad = Array.from({ length: 16 }, () => ",,").join("\n");
+    const bytes = zip({
+      "document.json": JSON.stringify({ "@class": "Document", formatVersion: "1-6-0", sheets: { graphs: ["G1"], analyses: ["A1"], info: ["I1"], data: ["S1"] } }),
+      "data/sheets/S1/sheet.json": JSON.stringify({ "@class": "DataSheet", title: "Round 2", table: { "@class": "XYDataTable", uid: "T1", format: "xy", dataFormat: "y_single", rowTitlesDataSet: "RT", dataSets: ["Y1"], xDataSetFormat: "y_single", xDataSet: "X1" } }),
+      "data/sets/RT.json": JSON.stringify({ format: "text", attributes: ["DS_ATTR_RT"], replicates: [{ valueType: "string" }] }),
+      "data/sets/X1.json": JSON.stringify({ format: "y_single", attributes: ["DS_ATTR_X"], replicates: [{ valueType: "real" }] }),
+      "data/sets/Y1.json": JSON.stringify({ format: "y_single", title: "Relative Activity", attributes: ["DS_ATTR_Y"], replicates: [{ valueType: "real" }] }),
+      "data/tables/T1/content.json": JSON.stringify({ numberOfColumns: 3, numberOfRows: 20, version: 1 }),
+      "data/tables/T1/data.csv": `Untreated (Cold),,8700000\nUntreated (37 °C),,1.5e+007\n"10 mM Inhibitor\n(100-fold excess)",,1.4e+007\nBlank,,180000\n${pad}\n`,
+      "data/sheets/V1/sheet.json": JSON.stringify({ title: "t test: results", table: { uid: "T2", format: "view", dataSets: [] } }),
+    });
+    const out = importPrism(bytes);
+    expect(out.tables).toHaveLength(1);
+    const t = out.tables[0] as ColumnTable;
+    expect(t.kind).toBe("column");
+    expect(t.name).toBe("Round 2");
+    expect(t.columns.map((c) => [c.name, c.values])).toEqual([
+      ["Untreated (Cold)", [8700000]],
+      ["Untreated (37 °C)", [15000000]],
+      ["10 mM Inhibitor (100-fold excess)", [14000000]],
+      ["Blank", [180000]],
+    ]);
+    expect(out.warnings.join(" ")).toMatch(/X column is empty/);
+  });
+
   it("rejects files that are not Prism archives", () => {
     expect(() => importPrism(new Uint8Array([1, 2, 3]))).toThrow(/not a readable Prism/);
     expect(() => importPrism(zip({ "x.json": "{}" }))).toThrow(/document.json/);

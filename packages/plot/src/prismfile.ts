@@ -131,7 +131,13 @@ function normKind(raw: string | undefined, hasX: boolean): string {
   return hasX ? "xy" : "column";
 }
 
-const longest = (g: Grid) => Math.max(0, g.x?.length ?? 0, g.rowTitles?.length ?? 0, ...g.sets.flatMap((s) => s.subs.map((x) => x.values.length)));
+/** Rows up to the last one holding a value, an X or a row title (Prism pads tables with empty rows). */
+const longest = (g: Grid) => {
+  const n = Math.max(0, g.x?.length ?? 0, g.rowTitles?.length ?? 0, ...g.sets.flatMap((s) => s.subs.map((x) => x.values.length)));
+  let last = n;
+  while (last > 0 && (g.x?.[last - 1] ?? null) === null && !(g.rowTitles?.[last - 1] ?? "").trim() && g.sets.every((s) => s.subs.every((x) => (x.values[last - 1] ?? null) === null))) last--;
+  return last;
+};
 const pad = <T,>(a: T[], n: number, fill: T) => [...a, ...Array.from({ length: Math.max(0, n - a.length) }, () => fill)];
 
 function gridToTables(g: Grid, warnings: string[]): DataTable[] {
@@ -147,6 +153,29 @@ function gridToTables(g: Grid, warnings: string[]): DataTable[] {
     sets = sets.map((s) => ({ ...s, subs: s.subs.slice(0, 1) }));
   }
   const n = longest(g);
+
+  // An XY table with no X values but with row titles is a list of named conditions: one group per row.
+  if (g.kind === "xy" && !(g.x ?? []).some((v) => v !== null) && (g.rowTitles ?? []).some((t) => t.trim())) {
+    note("its X column is empty, so each row became a group named by its row title.");
+    const columns: ColumnTable["columns"] = [];
+    const excluded: Exclusion[] = [];
+    for (let r = 0; r < n; r++) {
+      for (const s of sets) {
+        const id = uid("c");
+        const values: Cell[] = [];
+        s.subs.forEach((sub) => {
+          const v = sub.values[r] ?? null;
+          if (v === null) return;
+          if (sub.excluded[r]) excluded.push({ key: columnKey(id, values.length), reason: "Excluded in Prism", at });
+          values.push(v);
+        });
+        if (!values.length) continue;
+        const rowName = g.rowTitles?.[r]?.replace(/\s+/g, " ").trim() || `Row ${r + 1}`;
+        columns.push({ id, name: sets.length > 1 ? `${rowName}: ${s.title}` : rowName, values });
+      }
+    }
+    return [{ id: uid("t"), kind: "column", name: g.title, columns, ...(excluded.length ? { excluded } : {}) }];
+  }
 
   if (g.kind === "xy") {
     const R = Math.max(1, ...sets.map((s) => s.subs.length));
@@ -221,6 +250,26 @@ function readCell(raw: string, excludedAttr: boolean): { v: Cell; ex: boolean } 
   return { v, ex: ex && v !== null };
 }
 
+/** Merges notes that say the same thing about several tables: "“A” and “B”: …". */
+function mergeNotes(warnings: string[]): string[] {
+  const groups = new Map<string, string[]>();
+  const out: string[] = [];
+  for (const w of warnings) {
+    const m = /^(“[^”]*”): (.*)$/s.exec(w);
+    if (!m) {
+      out.push(w);
+      continue;
+    }
+    if (!groups.has(m[2])) groups.set(m[2], []);
+    groups.get(m[2])!.push(m[1]);
+  }
+  for (const [msg, names] of groups) {
+    const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    out.push(`${who}: ${names.length > 1 ? msg.replace(/^its /, "their ").replace(/^holds /, "hold ") : msg}`);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ .pzfx
 
 const PZFX_SUMMARY: Record<string, string> = { sdn: "mean, SD and N", sen: "mean, SEM and N", cvn: "mean, %CV and N", sd: "mean and SD", se: "mean and SEM", cv: "mean and %CV", upperlower: "mean with upper/lower limits", "low-high": "mean with low/high limits" };
@@ -263,7 +312,7 @@ export function importPzfx(text: string): PrismImport {
     tables.push(...gridToTables(g, warnings));
   });
   if (!tables.length && !warnings.length) warnings.push("The file holds no data tables.");
-  return { tables, warnings };
+  return { tables, warnings: mergeNotes(warnings) };
 }
 
 // ------------------------------------------------------------------ .prism (Prism 10)
@@ -362,5 +411,5 @@ export function importPrism(bytes: Uint8Array): PrismImport {
     tables.push(...gridToTables(g, warnings));
   }
   if (!tables.length) warnings.push("No data tables could be read from this .prism file. Saving it from Prism as .pzfx and opening that usually works.");
-  return { tables, warnings };
+  return { tables, warnings: mergeNotes(warnings) };
 }
