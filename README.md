@@ -1,9 +1,5 @@
 <div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/blr33/Graphling/raw/main/assets/logo-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="https://github.com/blr33/Graphling/raw/main/assets/logo.svg" />
-    <img src="assets/logo.svg" alt="Graphling" height="72" />
-  </picture>
+  <img src="assets/logo-badge.svg" alt="Graphling" height="72" />
   <p><strong>Free, open-source graphing and statistics for bench scientists.</strong><br/>
   Typed data tables, live-linked analyses and publication-ready graphs, with an interface built around direct manipulation.</p>
 
