@@ -43,6 +43,7 @@ import { useProject } from "./store";
 import { AssistantDock, type AssistantTarget } from "./components/AssistantDock";
 import { GRAPH_TYPES, GraphGallery, switchKind } from "./components/GraphTypes";
 import { MenuBar, keys, type Menu } from "./components/MenuBar";
+import { useNativeMenu } from "./nativeMenu";
 
 type Kind = "table" | "analysis" | "graph" | "layout" | "source";
 type Sel = { type: Kind; id: string } | null;
@@ -427,8 +428,19 @@ export function App() {
         redo();
       }
     };
+    // The Mac menu's Edit > Copy sends a copy event instead of a key press; copy the graph then too.
+    const onCopy = (e: ClipboardEvent) => {
+      const inField = (document.activeElement as HTMLElement | null)?.closest("input, textarea, select");
+      if (inField || window.getSelection()?.toString() || !(currentGraph || currentLayout)) return;
+      e.preventDefault();
+      doCopy();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("copy", onCopy);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("copy", onCopy);
+    };
   });
 
   useEffect(() => {
@@ -592,6 +604,9 @@ export function App() {
     },
   ];
 
+  // On a Mac desktop build the menus live in the system menu bar; elsewhere, in the window.
+  const nativeMenu = useNativeMenu(menus);
+
   // The assistant edits imported data: the version shown now, if it came from a file.
   const assistantTarget: AssistantTarget | null = (() => {
     const t = currentTable;
@@ -610,14 +625,14 @@ export function App() {
     <div className="app">
       <header className="toolbar">
         <strong className="brand">{brand.name}</strong>
-        <MenuBar menus={menus} />
-        <span className="sep" />
+        {!nativeMenu && (
+          <>
+            <MenuBar menus={menus} />
+            <span className="sep" />
+          </>
+        )}
         <button className="icon-btn" onClick={undo} disabled={!canUndo} title={`Undo (${keys("Mod+Z")})`} aria-label="Undo">↶</button>
         <button className="icon-btn" onClick={redo} disabled={!canRedo} title={`Redo (${keys("Mod+Shift+Z")})`} aria-label="Redo">↷</button>
-        <span className="sep" />
-        <button onClick={() => setStart("table")} title="New data table, with a graph">+ Table</button>
-        <button onClick={() => currentTable && setGallery({ mode: "new", tableId: currentTable.id })} disabled={!currentTable} title="New graph of the current table">+ Graph</button>
-        <button onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable} title="Run a statistical test on the current table">Analyze</button>
         <span className="sep" />
         <button className="primary-outline" onClick={doCopy} disabled={!currentGraph && !currentLayout} title={`Copy (${keys("Mod+C")}) and paste into Illustrator as editable vectors. Export is in the File menu.`}>{currentLayout ? (layoutSel.length ? "Copy selection" : "Copy layout") : "Copy graph"}</button>
         <span className="spacer" />
