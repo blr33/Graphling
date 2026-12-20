@@ -5,7 +5,7 @@ import { runAnalysis } from "../analysis";
 function Preview({ id, style }: { id: string; style: StyleName }) {
   const svg = useMemo(() => {
     const b = EXAMPLES.find((e) => e.id === id)!.build(style);
-    const out = runAnalysis(b.analyses[0], b.tables[0]);
+    const out = b.analyses[0] ? runAnalysis(b.analyses[0], b.tables[0]) : { brackets: [], fits: [] };
     return renderGraph(b.graphs[0], b.tables[0], { brackets: out.brackets, fits: out.fits }).svg;
   }, [id, style]);
   return <div className="thumb" dangerouslySetInnerHTML={{ __html: svg }} />;

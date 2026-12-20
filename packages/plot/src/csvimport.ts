@@ -234,6 +234,11 @@ export function applyRecipe(source: SourceFile, recipe: ImportRecipe, tableId: s
   const columns = groups.map((g) => ({ id: tid(tableId, hash(g.name)), name: g.name, values: g.values }));
   const control = columns.find((c) => c.name === recipe.control);
   const t: ColumnTable = { id: tableId, kind: "column", name, columns, controlId: control?.id, import: { sourceId: source.id, recipe } };
+  // Reading columns as groups with a label column: the labels become row titles (heat map rows).
+  if (recipe.shape === "columns" && recipe.labelColumn !== undefined) {
+    const li = recipe.labelColumn;
+    t.rowNames = sum.rows.map((r) => applyRenames(recipe.cleanLabels ? cleanLabel(r[li] ?? "") : (r[li] ?? "").trim(), recipe.renames));
+  }
   return { table: t, groups: columns.map((c) => c.name), control: control?.name };
 }
 
@@ -284,6 +289,8 @@ export function proposeRecipes(source: SourceFile): Proposal[] {
       why: merged < separate ? `Each row is a sample. Rows whose names differ only by a replicate number are pooled into ${merged} groups.` : "Each row is a sample, shown as its own group.",
     });
     if (merged < separate) out.push({ recipe: withControl({ ...r1, mergeReplicates: false }), title: "Every sample separately", why: `All ${separate} samples as their own groups, without pooling replicates.` });
+    if (nums.length > 1 && merged === separate && separate > 1)
+      out.push({ recipe: base({ shape: "columns", labelColumn: sum.labelColumn, valueColumns: nums, graphKind: "heatmap", stats: "none" }), title: "Heat map", why: `A grid of ${separate} samples by ${nums.length} measurements, one coloured cell each.` });
     if (nums.length > 1) out.push({ recipe: base({ shape: "columns", valueColumns: nums, graphKind: "scatter" }), title: "Measurements side by side", why: `Each of the ${nums.length} numeric columns becomes a group, pooling all samples.` });
   } else {
     const rc = withControl(base({ shape: "columns", valueColumns: nums, graphKind: "scatter" }));

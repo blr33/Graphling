@@ -42,7 +42,10 @@ export function parseProject(text: string): Project {
   const p = clean(raw) as Record<string, unknown>;
   const tables = arr(p.tables).filter((t): t is Record<string, unknown> => isObj(t) && typeof t.id === "string" && (t.kind === "column" || t.kind === "xy"));
   for (const t of tables) {
-    if (t.kind === "column") t.columns = arr(t.columns).filter((c) => isObj(c) && typeof c.id === "string" && Array.isArray(c.values));
+    if (t.kind === "column") {
+      t.columns = arr(t.columns).filter((c) => isObj(c) && typeof c.id === "string" && Array.isArray(c.values));
+      if (t.rowNames !== undefined) t.rowNames = arr(t.rowNames).map((x) => (typeof x === "string" ? x : ""));
+    }
     else {
       if (!Array.isArray(t.x)) t.x = [];
       t.datasets = arr(t.datasets).filter((d) => isObj(d) && typeof d.id === "string" && Array.isArray(d.values) && d.values.every(Array.isArray));
@@ -53,7 +56,10 @@ export function parseProject(text: string): Project {
   const ids = new Set(tables.map((t) => t.id));
   const analyses = arr(p.analyses).filter((a) => isObj(a) && typeof a.id === "string" && ids.has(a.tableId as string) && isObj(a.options));
   const graphs = arr(p.graphs).filter((g) => isObj(g) && typeof g.id === "string" && ids.has(g.tableId as string) && isObj(g.xAxis) && isObj(g.yAxis));
-  for (const g of graphs as Record<string, unknown>[]) if (!isObj(g.series)) g.series = {};
+  for (const g of graphs as Record<string, unknown>[]) {
+    if (!isObj(g.series)) g.series = {};
+    if (g.heatmap !== undefined && !isObj(g.heatmap)) delete g.heatmap;
+  }
   const sources = arr(p.sources).filter((x) => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && typeof x.text === "string");
   const layouts = arr(p.layouts).filter((l) => isObj(l) && typeof l.id === "string" && Array.isArray(l.items));
   return {

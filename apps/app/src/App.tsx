@@ -10,9 +10,11 @@ import {
   PALETTES,
   STYLES,
   renderGraph,
+  applyRecipe,
   type Analysis,
   type AnalysisType,
   type DataTable,
+  type GraphKind,
   type GraphSpec,
   type LayoutPage,
   type PlacedSource,
@@ -38,6 +40,9 @@ import { copyGraph, exportPdf, exportPng, exportSvg } from "./export";
 import { parseProject, renderPage, uid, type ImportRecipe, type SourceFile } from "@graphling/plot";
 import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
+import { AssistantDock, type AssistantTarget } from "./components/AssistantDock";
+import { GRAPH_TYPES, GraphGallery, switchKind } from "./components/GraphTypes";
+import { MenuBar, keys, type Menu } from "./components/MenuBar";
 
 type Kind = "table" | "analysis" | "graph" | "layout" | "source";
 type Sel = { type: Kind; id: string } | null;
@@ -71,6 +76,13 @@ export function App() {
   const [aiSettings, setAiSettings] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [zoom, setZoom] = useState(1);
+  // Graph type gallery: change the current graph's type, or pick a type for a new graph of a table.
+  const [gallery, setGallery] = useState<{ mode: "change" } | { mode: "new"; tableId: string } | null>(null);
+  const [assistantOpen, setAssistantOpenRaw] = useState(() => localStorage.getItem("graphling-assistant-open") === "1");
+  const setAssistantOpen = (v: boolean) => (setAssistantOpenRaw(v), localStorage.setItem("graphling-assistant-open", v ? "1" : "0"));
+  const [navMode, setNavModeRaw] = useState<"family" | "type">(() => (localStorage.getItem("graphling-nav") === "type" ? "type" : "family"));
+  const setNavMode = (v: "family" | "type") => (setNavModeRaw(v), localStorage.setItem("graphling-nav", v));
+  const [showFormat, setShowFormat] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [resume] = useState(loadAutosave);
 
@@ -111,7 +123,8 @@ export function App() {
     const base = start === "table" ? project : emptyProject();
     const n = base.tables.length + 1;
     const t = c.table === "column" ? newColumnTable(`Data ${n}`, c.data) : newXYTable(`Data ${n}`, c.data, c.replicates);
-    const g = newGraph(t.id, c.graph, `Graph ${n}`, c.data === "starter" ? (c.table === "column" ? "Fold change" : "Response (%)") : "", c.style);
+    if (t.kind === "column" && c.graph === "heatmap") t.rowNames = c.data === "starter" ? ["Gene A", "Gene B", "Gene C"] : undefined;
+    const g = newGraph(t.id, c.graph, `Graph ${n}`, c.data === "starter" && c.graph !== "heatmap" ? (c.table === "column" ? "Fold change" : "Response (%)") : "", c.style);
     const next: Project = { ...base, tables: [...base.tables, t], graphs: [...base.graphs, g] };
     if (start === "table") update(() => next);
     else replace(next);
@@ -136,9 +149,9 @@ export function App() {
     setStart(null);
   };
 
-  const addGraph = (t: DataTable) => {
+  const addGraph = (t: DataTable, kind?: GraphKind) => {
     const n = project.graphs.length + 1;
-    const g = newGraph(t.id, t.kind === "column" ? "scatter" : "xy", `Graph ${n}`);
+    const g = newGraph(t.id, kind ?? (t.kind === "column" ? "scatter" : "xy"), `Graph ${n}`);
     update((p) => ({ ...p, graphs: [...p.graphs, g] }));
     setSel({ type: "graph", id: g.id });
   };
@@ -351,8 +364,9 @@ export function App() {
       );
       for (const e of [["SD", "Mean ± SD"], ["SEM", "Mean ± SEM"], ["CI95", "Mean with 95% CI"], ["none", "No error bars"]] as const)
         c.push({ id: `err-${e[0]}`, label: `Error bars: ${e[1]}`, hint: "error bars", run: () => ug((g) => ({ ...g, errorBars: e[0] })) });
-      for (const k of ["scatter", "bar", "box"] as const)
-        if (currentTable?.kind === "column") c.push({ id: `kind-${k}`, label: `Graph type: ${k === "scatter" ? "dot plot" : k === "bar" ? "bar graph" : "box and whiskers"}`, hint: "change", run: () => ug((g) => ({ ...g, kind: k })) });
+      c.push({ id: "gallery", label: "Change graph type…", hint: "kind gallery heat map violin", run: () => setGallery({ mode: "change" }) });
+      for (const t of GRAPH_TYPES)
+        if (currentTable?.kind === t.table) c.push({ id: `kind-${t.kind}`, label: `Graph type: ${t.name.toLowerCase()}`, hint: "change", run: () => ug((g) => switchKind(g, t.kind)) });
       for (const n of Object.keys(STYLES) as StyleName[]) {
         const st = STYLES[n];
         c.push({ id: `style-${n}`, label: `Style: ${st.label}`, hint: "journal preset font size", run: () => ug((g) => ({ ...g, styleName: n, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: (g.kind === "xy" ? st.xy : st.column)[0], plotHeight: (g.kind === "xy" ? st.xy : st.column)[1] })) });
@@ -435,8 +449,8 @@ export function App() {
   // The "family" of the current item: its data table plus every result and graph made from it.
   const familyOf = (s: NonNullable<Sel>) =>
     s.type === "table" ? s.id : s.type === "analysis" ? project.analyses.find((a) => a.id === s.id)?.tableId : s.type === "graph" ? project.graphs.find((g) => g.id === s.id)?.tableId : undefined;
-  const navItem = (s: NonNullable<Sel>, name: string, icon: string) => (
-    <li key={s.id} className={`${sel?.id === s.id ? "on" : ""} ${currentTable && familyOf(s) === currentTable.id ? "family" : ""}`} onClick={() => setSel(s)} title={currentTable && familyOf(s) === currentTable.id ? `Linked to ${currentTable.name}` : undefined}>
+  const navItem = (s: NonNullable<Sel>, name: string, icon: string, child = false) => (
+    <li key={s.id} className={`${sel?.id === s.id ? "on" : ""} ${currentTable && familyOf(s) === currentTable.id ? "family" : ""} ${child ? "child" : ""}`} onClick={() => setSel(s)} title={currentTable && familyOf(s) === currentTable.id ? `Linked to ${currentTable.name}` : undefined}>
       <span className="nav-icon">{icon}</span>
       <input className="nav-name" value={name} onChange={(e) => rename(s, e.target.value)} onFocus={() => setSel(s)} aria-label="Name" />
       <button className="icon" title="Delete" onClick={(e) => (e.stopPropagation(), remove(s))}>×</button>
@@ -445,30 +459,147 @@ export function App() {
 
   const analysis = sel?.type === "analysis" ? project.analyses.find((a) => a.id === sel.id) : undefined;
 
+  const hasArt = !!(currentGraph || currentLayout);
+  const insertOnCanvas = (k: "text" | "arrow" | "line") => document.querySelector<HTMLElement>(`[data-insert="${k}"]`)?.click();
+  const menus: Menu[] = [
+    {
+      label: "File",
+      items: [
+        { label: "New project…", run: () => setStart("project") },
+        { label: "New data table…", run: () => setStart("table") },
+        { label: "Import CSV file…", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
+        "sep",
+        { label: "Open…", run: open, shortcut: "Mod+O" },
+        { label: "Open example data…", run: () => setExamples(true) },
+        "sep",
+        { label: "Save…", run: save, shortcut: "Mod+S", disabled: !project.tables.length },
+        "sep",
+        { heading: currentLayout ? "Export this layout" : "Export this graph" },
+        { label: "PDF (vector)", run: () => doExport("pdf"), disabled: !hasArt },
+        { label: "SVG (vector)", run: () => doExport("svg"), disabled: !hasArt },
+        { label: "PNG (300 dpi)", run: () => doExport("png"), disabled: !hasArt },
+      ],
+    },
+    {
+      label: "Edit",
+      items: [
+        { label: "Undo", run: undo, shortcut: "Mod+Z", disabled: !canUndo },
+        { label: "Redo", run: redo, shortcut: "Mod+Shift+Z", disabled: !canRedo },
+        "sep",
+        { label: currentLayout && layoutSel.length ? "Copy selection" : currentLayout ? "Copy layout" : "Copy graph", run: doCopy, shortcut: "Mod+C", disabled: !hasArt },
+        { label: "Select all groups", run: () => currentTable && setSelectedSeries(currentTable.kind === "column" ? currentTable.columns.map((x) => x.id) : currentTable.datasets.map((x) => x.id)), shortcut: "Mod+A", disabled: !currentGraph },
+        "sep",
+        { label: "Rename or delete: use the list on the left", run: () => undefined, disabled: true },
+      ],
+    },
+    {
+      label: "View",
+      items: [
+        { label: "Zoom in", run: () => setZoom((z) => Math.min(3, z + 0.25)) },
+        { label: "Zoom out", run: () => setZoom((z) => Math.max(0.5, z - 0.25)) },
+        { label: "Actual size", run: () => setZoom(1) },
+        "sep",
+        { label: "Sidebar grouped by family", run: () => setNavMode("family"), checked: navMode === "family" },
+        { label: "Sidebar grouped by type", run: () => setNavMode("type"), checked: navMode === "type" },
+        { label: "Format panel", run: () => setShowFormat(!showFormat), checked: showFormat },
+      ],
+    },
+    {
+      label: "Insert",
+      items: [
+        { label: "Data table…", run: () => setStart("table") },
+        { label: "Data from a CSV file…", run: () => document.querySelector<HTMLElement>(".drop-box")?.click() },
+        { label: "Graph of this table…", run: () => currentTable && setGallery({ mode: "new", tableId: currentTable.id }), disabled: !currentTable },
+        { label: "Analysis of this table…", run: () => currentTable && setAnalyzeFor(currentTable.id), disabled: !currentTable },
+        { label: "Layout page", run: () => newLayoutPage(), disabled: !project.graphs.length },
+        "sep",
+        { label: "Text box", run: () => insertOnCanvas("text"), disabled: !hasArt },
+        { label: "Arrow", run: () => insertOnCanvas("arrow"), disabled: !hasArt },
+        { label: "Line", run: () => insertOnCanvas("line"), disabled: !hasArt },
+        { label: "Graph title", run: () => currentGraph && updateGraph(currentGraph.id)((g) => ({ ...g, title: g.title || g.name })), disabled: !currentGraph },
+      ],
+    },
+    {
+      label: "Format",
+      items: currentGraph
+        ? [
+            { label: "Graph type…", run: () => setGallery({ mode: "change" }) },
+            "sep",
+            { heading: "Journal style" },
+            ...(Object.keys(STYLES) as StyleName[]).map((n) => ({
+              label: STYLES[n].label,
+              checked: (currentGraph.styleName ?? "Nature") === n,
+              run: () => {
+                const st = STYLES[n];
+                updateGraph(currentGraph.id)((g) => ({ ...g, styleName: n, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: (g.kind === "xy" ? st.xy : st.column)[0], plotHeight: (g.kind === "xy" ? st.xy : st.column)[1] }));
+              },
+            })),
+            "sep",
+            { label: currentGraph.yAxis.scale === "log10" ? "Linear Y axis" : "Log Y axis", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, yAxis: { ...g.yAxis, scale: g.yAxis.scale === "log10" ? "linear" : "log10", min: null, max: null } })), disabled: currentGraph.kind === "heatmap" },
+            { label: "Automatic axis range", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null }, xAxis: { ...g.xAxis, min: null, max: null } })) },
+            { label: "Line after the control group", checked: currentGraph.controlSeparator, run: () => updateGraph(currentGraph.id)((g) => ({ ...g, controlSeparator: !g.controlSeparator })), disabled: !(currentTable?.kind === "column" && currentTable.controlId) },
+            { label: "Show individual points", checked: currentGraph.showPoints || currentGraph.kind === "scatter", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, showPoints: !g.showPoints })), disabled: currentGraph.kind === "scatter" || currentGraph.kind === "heatmap" },
+          ]
+        : [{ label: "Select a graph to format it", run: () => undefined, disabled: true }],
+    },
+    {
+      label: "Analyze",
+      items: [
+        { label: "Analyze this table…", run: () => currentTable && setAnalyzeFor(currentTable.id), disabled: !currentTable },
+        { label: "Show the results", run: () => openTab("analysis"), disabled: !project.analyses.length },
+        "sep",
+        { label: currentGraph?.showBrackets ? "Hide significance brackets" : "Show significance brackets", run: () => currentGraph && updateGraph(currentGraph.id)((g) => ({ ...g, showBrackets: !g.showBrackets })), disabled: !currentGraph?.analysisId },
+      ],
+    },
+    {
+      label: "Window",
+      items: [
+        ...TABS.map(([kind, label]) => ({ label, run: () => openTab(kind), checked: sel?.type === kind })),
+        "sep" as const,
+        { label: "Assistant", run: () => setAssistantOpen(!assistantOpen), checked: assistantOpen },
+      ],
+    },
+    {
+      label: "Help",
+      items: [
+        { label: "Search actions…", run: () => setPalette(true), shortcut: "Mod+K" },
+        { label: "Assistant settings…", run: () => setAiSettings(true) },
+        "sep",
+        { label: "Tips: double-click any axis, group, bar edge or title for its options", run: () => undefined, disabled: true },
+      ],
+    },
+  ];
+
+  // The assistant edits imported data: the version shown now, if it came from a file.
+  const assistantTarget: AssistantTarget | null = (() => {
+    const t = currentTable;
+    const src = t?.import && project.sources?.find((x) => x.id === t.import!.sourceId);
+    if (!t || !t.import || !src) return null;
+    let groups: string[] = [];
+    try {
+      groups = applyRecipe(src, t.import.recipe, t.id, t.name).groups;
+    } catch {
+      /* the preview shows the error */
+    }
+    return { label: `Changes ${t.name}`, source: src, recipe: t.import.recipe, groups, apply: (r) => update((p) => updateVersion(p, t.id, r)) };
+  })();
+
   return (
     <div className="app">
       <header className="toolbar">
         <strong className="brand">{brand.name}</strong>
-        <button onClick={() => setStart("table")}>+ New table</button>
-        <button onClick={() => setExamples(true)}>Examples</button>
-        <button onClick={open}>Open</button>
-        <button onClick={save} disabled={!project.tables.length}>Save</button>
+        <MenuBar menus={menus} />
         <span className="sep" />
-        <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl/⌘+Z)">Undo</button>
-        <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl/⌘+Shift+Z)">Redo</button>
+        <button className="icon-btn" onClick={undo} disabled={!canUndo} title={`Undo (${keys("Mod+Z")})`} aria-label="Undo">↶</button>
+        <button className="icon-btn" onClick={redo} disabled={!canRedo} title={`Redo (${keys("Mod+Shift+Z")})`} aria-label="Redo">↷</button>
         <span className="sep" />
-        <button onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable}>Analyze</button>
-        <button onClick={() => currentTable && addGraph(currentTable)} disabled={!currentTable}>New graph</button>
+        <button onClick={() => setStart("table")} title="New data table, with a graph">+ Table</button>
+        <button onClick={() => currentTable && setGallery({ mode: "new", tableId: currentTable.id })} disabled={!currentTable} title="New graph of the current table">+ Graph</button>
+        <button onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable} title="Run a statistical test on the current table">Analyze</button>
         <span className="sep" />
-        <button onClick={doCopy} disabled={!currentGraph && !currentLayout} title="Copy (Ctrl/⌘+C) and paste into Illustrator as editable vectors">{currentLayout ? (layoutSel.length ? "Copy selection" : "Copy layout") : "Copy graph"}</button>
-        <span className="export-group">
-          Export
-          <button onClick={() => doExport("pdf")} disabled={!currentGraph && !currentLayout}>PDF</button>
-          <button onClick={() => doExport("svg")} disabled={!currentGraph && !currentLayout}>SVG</button>
-          <button onClick={() => doExport("png")} disabled={!currentGraph && !currentLayout}>PNG</button>
-        </span>
+        <button className="primary-outline" onClick={doCopy} disabled={!currentGraph && !currentLayout} title={`Copy (${keys("Mod+C")}) and paste into Illustrator as editable vectors. Export is in the File menu.`}>{currentLayout ? (layoutSel.length ? "Copy selection" : "Copy layout") : "Copy graph"}</button>
         <span className="spacer" />
-        <button className="search" onClick={() => setPalette(true)}>Search actions <kbd>⌘K</kbd></button>
+        <button className="search" onClick={() => setPalette(true)}>Search actions <kbd>{keys("Mod+K")}</kbd></button>
       </header>
 
       <nav className="tabs" aria-label="Sections">
@@ -496,15 +627,47 @@ export function App() {
               </Fragment>
             ))}
           </ul>
-          <h4>Data tables</h4>
-          <ul>{project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥"))}</ul>
-          <h4>Analysis</h4>
-          <ul>
-            {project.analyses.map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ"))}
-            {!project.analyses.length && <li className="empty">Select a table and click Analyze.</li>}
-          </ul>
-          <h4>Graphs</h4>
-          <ul>{project.graphs.map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫"))}</ul>
+          <div className="nav-mode" role="group" aria-label="Group the list">
+            <button className={navMode === "family" ? "on" : ""} onClick={() => setNavMode("family")} title="Each data table with the analyses and graphs made from it">By family</button>
+            <button className={navMode === "type" ? "on" : ""} onClick={() => setNavMode("type")} title="Tables, analyses, graphs and layouts in separate lists, as in Prism">By type</button>
+          </div>
+          {navMode === "family" ? (
+            <>
+              <h4>Data and its graphs</h4>
+              <ul className="families">
+                {project.tables.map((t) => (
+                  <Fragment key={t.id}>
+                    {navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥")}
+                    {project.analyses.filter((a) => a.tableId === t.id).map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ", true))}
+                    {project.graphs.filter((g) => g.tableId === t.id).map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫", true))}
+                    <li className="empty child add-row">
+                      <button className="link" onClick={() => setGallery({ mode: "new", tableId: t.id })}>+ Graph</button>
+                      <button className="link" onClick={() => setAnalyzeFor(t.id)}>+ Analysis</button>
+                    </li>
+                  </Fragment>
+                ))}
+                <li className="empty"><button className="link" onClick={() => setStart("table")}>+ New data table</button></li>
+              </ul>
+            </>
+          ) : (
+            <>
+              <h4>Data tables</h4>
+              <ul>
+                {project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥"))}
+                <li className="empty"><button className="link" onClick={() => setStart("table")}>+ New data table</button></li>
+              </ul>
+              <h4>Analysis</h4>
+              <ul>
+                {project.analyses.map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ"))}
+                <li className="empty"><button className="link" onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable}>+ New analysis</button></li>
+              </ul>
+              <h4>Graphs</h4>
+              <ul>
+                {project.graphs.map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫"))}
+                <li className="empty"><button className="link" onClick={() => currentTable && setGallery({ mode: "new", tableId: currentTable.id })} disabled={!currentTable}>+ New graph</button></li>
+              </ul>
+            </>
+          )}
           <h4>Layouts</h4>
           <ul>
             {(project.layouts ?? []).map((l) => navItem({ type: "layout", id: l.id }, l.name, "▦"))}
@@ -586,8 +749,8 @@ export function App() {
           {!sel && !start && <p className="empty-main">Choose a table, analysis, graph or layout on the left, or press ⌘K to search for an action.</p>}
         </main>
 
-        {currentGraph && currentTable && (
-          <FormatPanel spec={currentGraph} table={currentTable} analyses={project.analyses} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} />
+        {currentGraph && currentTable && showFormat && (
+          <FormatPanel onGallery={() => setGallery({ mode: "change" })} spec={currentGraph} table={currentTable} analyses={project.analyses} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} />
         )}
       </div>
 
@@ -612,10 +775,25 @@ export function App() {
           initial={importing.tableId ? project.tables.find((t) => t.id === importing.tableId)?.import?.recipe : undefined}
           ai={ai}
           onAiSettings={() => setAiSettings(true)}
+          assistantOpen={assistantOpen}
+          setAssistantOpen={setAssistantOpen}
           onApply={applyImport}
           onCancel={() => setImporting(importing.queue.length ? { source: importing.queue[0], queue: importing.queue.slice(1) } : null)}
         />
       )}
+      {gallery && (
+        <GraphGallery
+          current={gallery.mode === "change" ? currentGraph?.kind : undefined}
+          table={gallery.mode === "change" ? currentTable : table(gallery.tableId)}
+          onPick={(k) => {
+            if (gallery.mode === "change" && currentGraph) updateGraph(currentGraph.id)((g) => switchKind(g, k));
+            else if (gallery.mode === "new" && table(gallery.tableId)) addGraph(table(gallery.tableId)!, k);
+            setGallery(null);
+          }}
+          onClose={() => setGallery(null)}
+        />
+      )}
+      {!importing && !start && <AssistantDock ai={ai} onSettings={() => setAiSettings(true)} open={assistantOpen} setOpen={setAssistantOpen} target={assistantTarget} />}
       {aiSettings && <AiSettingsDialog settings={ai} onClose={(s) => (setAi(s), setAiSettings(false))} />}
       {dragging && !importing && <div className="drop-overlay"><div>Drop CSV files to import</div></div>}
       {message && <div className="toast">{message}</div>}

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { PALETTES, STYLES, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
+import { GRAPH_TYPES, GraphThumb, switchKind, typeName } from "./GraphTypes";
+import { DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -29,7 +30,7 @@ export function NumField(props: { label: string; value: number | null; onChange:
   );
 }
 
-export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses: Analysis[]; selected: string[]; setSelected: (ids: string[]) => void; update: GraphUpdate }) {
+export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses: Analysis[]; selected: string[]; setSelected: (ids: string[]) => void; update: GraphUpdate; onGallery: () => void }) {
   const { spec, table, update } = props;
   const [more, setMore] = useState(false);
   const ids = table.kind === "column" ? table.columns.map((c) => c.id) : table.datasets.map((d) => d.id);
@@ -44,20 +45,60 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
       return { ...g, series };
     }, key);
   const isColumn = table.kind === "column";
+  const heat = spec.kind === "heatmap";
+  const hm = { ...DEFAULT_HEATMAP, ...spec.heatmap };
+  const setHm = (patch: Partial<HeatmapOptions>) => update((g) => ({ ...g, heatmap: { ...DEFAULT_HEATMAP, ...g.heatmap, ...patch } }));
   const tableAnalyses = props.analyses.filter((a) => a.tableId === table.id && (isColumn ? ["ttest", "mannwhitney", "anova"].includes(a.type) : ["linear", "fourpl"].includes(a.type)));
 
   return (
     <aside className="format">
       <h3>Format graph</h3>
 
-      {isColumn && (
-        <div className="seg" role="group" aria-label="Graph type">
-          {(["scatter", "bar", "box"] as const).map((kd) => (
-            <button key={kd} className={spec.kind === kd ? "on" : ""} onClick={() => update((g) => ({ ...g, kind: kd, showPoints: kd === "scatter" ? g.showPoints : g.showPoints, errorBars: kd === "box" ? "none" : g.errorBars === "none" ? "SD" : g.errorBars }))}>
-              {kd === "scatter" ? "Dot plot" : kd === "bar" ? "Bar" : "Box"}
+      <section>
+        <h4>Graph type</h4>
+        <div className="type-strip" role="group" aria-label="Graph type">
+          {GRAPH_TYPES.filter((t) => t.table === table.kind).map((t) => (
+            <button key={t.kind} className={spec.kind === t.kind ? "on" : ""} title={t.name} aria-label={t.name} onClick={() => update((g) => switchKind(g, t.kind))}>
+              <GraphThumb kind={t.kind} size={40} />
             </button>
           ))}
+          <button className="link" onClick={props.onGallery}>All types…</button>
         </div>
+        <p className="note">{typeName(spec.kind)}</p>
+      </section>
+
+      {heat && (
+        <section>
+          <h4>Heat map cells</h4>
+          <label className="check"><input type="checkbox" checked={hm.showValues} onChange={(e) => setHm({ showValues: e.target.checked })} /> Show the value</label>
+          <label className="field wide">
+            <span>Second line</span>
+            <select value={hm.second} onChange={(e) => setHm({ second: e.target.value as HeatmapOptions["second"] })}>
+              <option value="none">None</option>
+              <option value="pctCol">Percent of column total</option>
+              <option value="pctRow">Percent of row total</option>
+              <option value="pctTotal">Percent of grand total</option>
+              <option value="foldControl" disabled={!(table.kind === "column" && table.controlId)}>Fold change vs. control column</option>
+              <option value="foldFirstRow">Fold change vs. first row</option>
+            </select>
+          </label>
+          <div className="pair">
+            <NumField label="Decimals" value={hm.decimals} onChange={(v) => v !== null && setHm({ decimals: Math.max(0, Math.min(6, Math.round(v))) })} placeholder="" />
+            <label className="field">
+              <span>Colour by</span>
+              <select value={hm.colorBy} onChange={(e) => setHm({ colorBy: e.target.value as HeatmapOptions["colorBy"] })} disabled={hm.second === "none"}>
+                <option value="value">Value</option>
+                <option value="second">Second line</option>
+              </select>
+            </label>
+          </div>
+          <div className="pair">
+            <NumField label="Colour scale min" value={hm.min} onChange={(v) => setHm({ min: v })} />
+            <NumField label="Colour scale max" value={hm.max} onChange={(v) => setHm({ max: v })} />
+          </div>
+          <label className="check"><input type="checkbox" checked={hm.showLegend} onChange={(e) => setHm({ showLegend: e.target.checked })} /> Colour bar</label>
+          <p className="note">Row labels come from the “Row title” column in the data table. Pick a continuous palette (Viridis, Yellow-green-blue) under Colors.</p>
+        </section>
       )}
 
       <section>
@@ -113,7 +154,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
         </div>
       </section>
 
-      <section>
+      {!heat && <section>
         <h4>Error bars</h4>
         <select value={spec.errorBars} onChange={(e) => update((g) => ({ ...g, errorBars: e.target.value as ErrorKind }))} disabled={spec.kind === "box"}>
           <option value="SD">Mean ± SD</option>
@@ -122,7 +163,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
           <option value="range">Mean with range</option>
           <option value="none">None</option>
         </select>
-      </section>
+      </section>}
 
       <section>
         <h4>Y axis</h4>
@@ -130,7 +171,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
           <span>Title</span>
           <input value={spec.yAxis.title} onChange={(e) => update((g) => ({ ...g, yAxis: { ...g.yAxis, title: e.target.value } }), "ytitle")} />
         </label>
-        <div className="pair">
+        {!heat && <><div className="pair">
           <NumField label="Minimum" value={spec.yAxis.min} onChange={(v) => update((g) => ({ ...g, yAxis: { ...g.yAxis, min: v } }))} />
           <NumField label="Maximum" value={spec.yAxis.max} onChange={(v) => update((g) => ({ ...g, yAxis: { ...g.yAxis, max: v } }))} />
         </div>
@@ -139,7 +180,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
         </label>
         {(spec.yAxis.min !== null || spec.yAxis.max !== null) && (
           <button className="link" onClick={() => update((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null } }))}>Reset to automatic range</button>
-        )}
+        )}</>}
       </section>
 
       <section>
@@ -174,15 +215,15 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
           <NumField label="Width (mm)" value={Math.round(spec.plotWidth / MM)} onChange={(v) => v && update((g) => ({ ...g, plotWidth: Math.max(30, v * MM) }))} placeholder="" />
           <NumField label="Height (mm)" value={Math.round(spec.plotHeight / MM)} onChange={(v) => v && update((g) => ({ ...g, plotHeight: Math.max(30, v * MM) }))} placeholder="" />
         </div>
-        {isColumn && (
+        {isColumn && !heat && (
           <label className="field wide">
-            <span>{spec.kind === "scatter" ? "Mean line width" : "Bar width"}: {Math.round(spec.barWidth * 100)}%</span>
+            <span>{spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width"}: {Math.round(spec.barWidth * 100)}%</span>
             <input type="range" min={10} max={100} value={Math.round(spec.barWidth * 100)} onChange={(e) => update((g) => ({ ...g, barWidth: Number(e.target.value) / 100 }), "barWidth")} />
           </label>
         )}
       </section>
 
-      {isColumn && (
+      {isColumn && !heat && (
         <section>
           <h4>Groups</h4>
           {spec.kind !== "scatter" && (
@@ -197,7 +238,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
         </section>
       )}
 
-      <section>
+      {!heat && <section>
         <h4>{isColumn ? "Significance" : "Fitted curve"}</h4>
         <select value={spec.analysisId ?? ""} onChange={(e) => update((g) => ({ ...g, analysisId: e.target.value || undefined }))}>
           <option value="">{tableAnalyses.length ? "None" : "No analysis yet — use Analyze"}</option>
@@ -210,7 +251,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
             <input type="checkbox" checked={spec.showBrackets} onChange={(e) => update((g) => ({ ...g, showBrackets: e.target.checked }))} /> Show brackets with asterisks
           </label>
         )}
-      </section>
+      </section>}
 
       <button className="more-toggle" onClick={() => setMore(!more)}>{more ? "▾ Fewer options" : "▸ More options"}</button>
       {more && (

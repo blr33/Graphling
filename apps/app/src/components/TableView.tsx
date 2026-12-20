@@ -110,6 +110,15 @@ function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
       return { ...tt, columns: tt.columns.filter((_, i) => i !== ci), controlId: tt.controlId === gone.id ? undefined : tt.controlId };
     });
   const add = () => update((t) => ({ ...(t as ColumnTable), columns: [...(t as ColumnTable).columns, { id: uid("c"), name: `Group ${String.fromCharCode(65 + (t as ColumnTable).columns.length)}`, values: [] }] }));
+  const setRowName = (ri: number, name: string) =>
+    update((t) => {
+      const tt = t as ColumnTable;
+      const names = [...(tt.rowNames ?? [])];
+      while (names.length <= ri) names.push("");
+      names[ri] = name;
+      while (names.length && !names[names.length - 1]) names.pop();
+      return { ...tt, rowNames: names.length ? names : undefined };
+    }, `rowname-${ri}`);
   const toggleControl = (id: string) => update((t) => ({ ...(t as ColumnTable), controlId: (t as ColumnTable).controlId === id ? undefined : id }));
 
   return (
@@ -118,6 +127,7 @@ function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
         <thead>
           <tr>
             <th className="rownum" />
+            <th className="rowtitle" title="Optional row titles. Heat maps use them as row labels.">Row title</th>
             {table.columns.map((c, ci) => (
               <th key={c.id} className={table.controlId === c.id ? "control" : ""}>
                 <div className="colhead">
@@ -138,6 +148,7 @@ function ColumnGrid({ table, update }: { table: ColumnTable; update: Update }) {
           {Array.from({ length: rows }, (_, ri) => (
             <tr key={ri}>
               <td className="rownum">{ri + 1}</td>
+              <td className="rowtitle"><input value={table.rowNames?.[ri] ?? ""} onChange={(e) => setRowName(ri, e.target.value)} aria-label={`Row ${ri + 1} title`} /></td>
               {table.columns.map((c, ci) => (
                 <NumCell key={c.id} col={ci} row={ri} value={c.values[ri]} onCommit={(v) => set(ci, ri, v)} onPaste={(b) => paste(ci, ri, b)} />
               ))}

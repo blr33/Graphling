@@ -100,7 +100,7 @@ export function AiSettingsDialog(props: { settings: AiSettings; onClose: (s: AiS
     props.onClose(next);
   };
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && props.onClose(props.settings)}>
+    <div className="modal-backdrop top-layer" onMouseDown={(e) => e.target === e.currentTarget && props.onClose(props.settings)}>
       <div className="modal" role="dialog" aria-label="AI assistant settings">
         <h2>AI assistant</h2>
         <p>The assistant turns a plain-English request into changes to an import (renaming, grouping, picking the control, colours, graph type). It is off unless you turn it on here.</p>

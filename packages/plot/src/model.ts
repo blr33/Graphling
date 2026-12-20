@@ -11,6 +11,8 @@ export interface ColumnTable {
   columns: { id: string; name: string; values: Cell[] }[];
   /** Id of the column marked as the control group, if any. */
   controlId?: string;
+  /** Optional row titles (genes, conditions, wells). Heat maps use them as row labels. */
+  rowNames?: string[];
   /** Set when the table is built from an imported file by a saved recipe. */
   import?: TableImport;
 }
@@ -70,7 +72,7 @@ export interface ImportRecipe {
   control?: string;
   /** Colour for the control group, if it should stand out. */
   controlColor?: string;
-  graphKind: "scatter" | "bar" | "box" | "xy";
+  graphKind: "scatter" | "bar" | "box" | "violin" | "heatmap" | "xy";
   yTitle?: string;
   xTitle?: string;
   /** Run a test against the control (or between two groups) when the graph is made. */
@@ -98,7 +100,7 @@ export interface Analysis {
   };
 }
 
-export type ColumnGraphKind = "scatter" | "bar" | "box";
+export type ColumnGraphKind = "scatter" | "bar" | "box" | "violin" | "heatmap";
 export type GraphKind = ColumnGraphKind | "xy";
 export type ErrorKind = "SD" | "SEM" | "CI95" | "range" | "none";
 
@@ -153,6 +155,27 @@ export interface SeriesFormat {
   symbol?: "circle" | "square" | "triangle" | "diamond";
 }
 
+/** What each heat map cell shows: the value, and optionally a second line beneath it. */
+export interface HeatmapOptions {
+  showValues: boolean;
+  /**
+   * Second line under the value:
+   * pctRow / pctCol / pctTotal: the value as a percent of its row, column or grand total;
+   * foldControl: fold change against the control column in the same row;
+   * foldFirstRow: fold change against the first row in the same column.
+   */
+  second: "none" | "pctRow" | "pctCol" | "pctTotal" | "foldControl" | "foldFirstRow";
+  decimals: number;
+  /** Colour by the value itself, or by the second line's number. */
+  colorBy: "value" | "second";
+  /** Colour scale limits; null means the data's range. */
+  min: number | null;
+  max: number | null;
+  showLegend: boolean;
+}
+
+export const DEFAULT_HEATMAP: HeatmapOptions = { showValues: true, second: "none", decimals: 1, colorBy: "value", min: null, max: null, showLegend: true };
+
 export interface GraphSpec {
   id: string;
   name: string;
@@ -187,6 +210,8 @@ export interface GraphSpec {
   titleOffset?: { dx: number; dy: number };
   /** Text boxes, arrows and lines drawn on top of the graph, in graph points. */
   annotations?: Annotation[];
+  /** Heat map cell contents and colour scale. */
+  heatmap?: HeatmapOptions;
 }
 
 /** A graph placed on a layout page. Its size is the graph's own size times `scale`. */

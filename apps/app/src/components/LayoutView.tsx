@@ -140,9 +140,9 @@ export function LayoutView(p: Props) {
             <option key={g.id} value={g.id}>{g.name}</option>
           ))}
         </select>
-        <button onClick={() => add(makeAnnotation("text", uid("a"), { x: page.width / 2, y: 20 + (anns.length % 6) * 14 }, 8))}>+ Text</button>
-        <button onClick={() => add(makeAnnotation("arrow", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Arrow</button>
-        <button onClick={() => add(makeAnnotation("line", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Line</button>
+        <button data-insert="text" onClick={() => add(makeAnnotation("text", uid("a"), { x: page.width / 2, y: 20 + (anns.length % 6) * 14 }, 8))}>+ Text</button>
+        <button data-insert="arrow" onClick={() => add(makeAnnotation("arrow", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Arrow</button>
+        <button data-insert="line" onClick={() => add(makeAnnotation("line", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Line</button>
         <button onClick={() => p.update((pg) => arrange(pg, sources))} title="Line the graphs up in rows">Arrange</button>
         <span className="sep" />
         <select value={sizeName} onChange={(e) => {

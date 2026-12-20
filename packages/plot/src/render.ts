@@ -1,7 +1,7 @@
 import { describe } from "@graphling/stats";
-import type { Annotation, AxisSpec, Cell, ColumnTable, DataTable, GraphSpec, LineDash, XYTable } from "./model";
+import { DEFAULT_HEATMAP, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
 import { linearScale, logScale, type Scale } from "./scale";
-import { palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
+import { PALETTES, mapColor, palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
 
 export interface Bracket {
   /** Group indexes joined by the bracket. */
@@ -120,6 +120,7 @@ function swarm(ys: number[], diameter: number, maxHalf: number): number[] {
 }
 
 export function renderGraph(spec: GraphSpec, table: DataTable, extras: RenderExtras = {}): Rendered {
+  if (table.kind === "column" && spec.kind === "heatmap") return renderHeatmap(spec, table, extras);
   return table.kind === "column" ? renderColumn(spec, table, extras) : renderXY(spec, table, extras);
 }
 
@@ -261,6 +262,12 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     if (spec.kind === "box") {
       lo = Math.min(lo, s.d.min);
       hi = Math.max(hi, s.d.max);
+    } else if (spec.kind === "violin") {
+      const k = violinShape(c.values);
+      if (k) {
+        lo = Math.min(lo, k.lo);
+        hi = Math.max(hi, k.hi);
+      }
     } else {
       lo = Math.min(lo, s.lo, s.center);
       hi = Math.max(hi, s.hi, s.center);
@@ -352,6 +359,20 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
       svg.line(cx - half, clampY(d.median), cx + half, clampY(d.median), "#000000", lw * 1.5);
       topY = clampY(d.max);
       bottomY = clampY(d.min);
+    }
+    if (spec.kind === "violin" && s.n > 1) {
+      const k = violinShape(c.values);
+      if (k) {
+        const right = k.ys.map((y, j) => `${f2(cx + half * k.dens[j])},${f2(clampY(y))}`);
+        const left = k.ys.map((y, j) => `${f2(cx - half * k.dens[j])},${f2(clampY(y))}`).reverse();
+        svg.path(`M${right.join("L")}L${left.join("L")}Z`, color, pal.stroke, lw, ` data-role="violin"`);
+        const d = s.d;
+        const at = (v: number) => half * k.densAt(v);
+        svg.line(cx - at(d.median), clampY(d.median), cx + at(d.median), clampY(d.median), "#000000", lw * 1.5, ` data-role="meanline"`);
+        for (const q of [d.q1, d.q3]) svg.line(cx - at(q), clampY(q), cx + at(q), clampY(q), "#000000", lw, ` stroke-dasharray="${f2(lw * 3 + 1)} ${f2(lw * 2 + 1)}"`);
+        topY = clampY(k.hi);
+        bottomY = clampY(k.lo);
+      }
     }
     if (spec.kind === "scatter" || spec.showPoints) {
       const vals = c.values.filter((v): v is number => typeof v === "number");
@@ -446,6 +467,203 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     slot,
     groups,
     yAxis: { min: yScale.min, max: yScale.max, log: yScale.log, region: { x: style.margin, y: plot.y, w: plot.x - style.margin, h: plot.h } },
+    xAxis: null,
+  });
+}
+
+/** Kernel density outline for a violin: Gaussian kernel, Silverman's bandwidth, trimmed 3 bandwidths past the data. */
+export function violinShape(values: Cell[]) {
+  const v = values.filter((x): x is number => typeof x === "number" && Number.isFinite(x)).sort((a, b) => a - b);
+  if (v.length < 2) return null;
+  const n = v.length;
+  const mean = v.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1));
+  const iqr = v[Math.floor(0.75 * (n - 1))] - v[Math.floor(0.25 * (n - 1))];
+  const spread = Math.min(sd, iqr > 0 ? iqr / 1.34 : sd) || sd || Math.abs(mean) * 0.1 || 1;
+  const bw = 0.9 * spread * Math.pow(n, -0.2);
+  const lo = v[0] - bw;
+  const hi = v[n - 1] + bw;
+  const kde = (x: number) => v.reduce((a, xi) => a + Math.exp(-0.5 * ((x - xi) / bw) ** 2), 0);
+  const ys = Array.from({ length: 41 }, (_, i) => lo + ((hi - lo) * i) / 40);
+  const raw = ys.map(kde);
+  const peak = Math.max(...raw);
+  return { lo, hi, ys, dens: raw.map((d) => d / peak), densAt: (x: number) => kde(x) / peak };
+}
+
+/** The number shown on a heat map cell's second line, or null when it cannot be computed. */
+export function heatSecond(table: ColumnTable, mode: HeatmapOptions["second"], r: number, c: number): number | null {
+  const val = (rr: number, cc: number) => {
+    const x = table.columns[cc]?.values[rr];
+    return typeof x === "number" && Number.isFinite(x) ? x : null;
+  };
+  const v = val(r, c);
+  if (v === null || mode === "none") return null;
+  const nRows = Math.max(0, ...table.columns.map((col) => col.values.length));
+  const sum = (cells: (number | null)[]) => cells.reduce<number>((a, b) => a + (b ?? 0), 0);
+  if (mode === "pctRow") {
+    const t = sum(table.columns.map((_, cc) => val(r, cc)));
+    return t ? (100 * v) / t : null;
+  }
+  if (mode === "pctCol") {
+    const t = sum(Array.from({ length: nRows }, (_, rr) => val(rr, c)));
+    return t ? (100 * v) / t : null;
+  }
+  if (mode === "pctTotal") {
+    const t = sum(table.columns.flatMap((_, cc) => Array.from({ length: nRows }, (_, rr) => val(rr, cc))));
+    return t ? (100 * v) / t : null;
+  }
+  if (mode === "foldControl") {
+    const ci = table.columns.findIndex((col) => col.id === table.controlId);
+    const ref = ci >= 0 ? val(r, ci) : null;
+    return ref ? v / ref : null;
+  }
+  const ref = val(0, c);
+  return ref ? v / ref : null;
+}
+
+const fmtNum = (x: number, d: number) => {
+  const a = Math.abs(x);
+  if (a !== 0 && (a >= 1e5 || a < Math.pow(10, -d))) return x.toExponential(Math.max(0, Math.min(2, d)));
+  return x.toFixed(d);
+};
+
+/** Relative luminance, to choose black or white cell text. */
+function luminance(hex: string) {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((u) => (u <= 0.03928 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+function renderHeatmap(spec: GraphSpec, table: ColumnTable, extras: RenderExtras): Rendered {
+  const style = extras.style ?? styleFor(spec.styleName);
+  const fs = spec.fontSize;
+  const tick = tickFont(spec.xAxis, style, fs);
+  const opt = { ...DEFAULT_HEATMAP, ...spec.heatmap };
+  opt.decimals = Math.max(0, Math.min(6, Math.round(Number(opt.decimals)) || 0));
+  if (!["none", "pctRow", "pctCol", "pctTotal", "foldControl", "foldFirstRow"].includes(opt.second)) opt.second = "none";
+  const cols = table.columns;
+  const nCols = Math.max(1, cols.length);
+  const nRows = Math.max(1, ...cols.map((c) => c.values.length), table.rowNames?.length ?? 0);
+  // Trim trailing rows that are empty everywhere.
+  let rows = nRows;
+  while (rows > 1 && cols.every((c) => typeof c.values[rows - 1] !== "number") && !table.rowNames?.[rows - 1]) rows--;
+  const rowNames = Array.from({ length: rows }, (_, r) => table.rowNames?.[r] || String(r + 1));
+  const cell = (r: number, c: number) => {
+    const x = cols[c]?.values[r];
+    return typeof x === "number" && Number.isFinite(x) ? x : null;
+  };
+  const colorValue = (r: number, c: number) => (opt.colorBy === "second" && opt.second !== "none" ? heatSecond(table, opt.second, r, c) : cell(r, c));
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < nCols; c++) {
+    const v = colorValue(r, c);
+    if (v !== null) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
+  }
+  if (!Number.isFinite(lo)) [lo, hi] = [0, 1];
+  if (opt.min !== null && Number.isFinite(opt.min)) lo = opt.min;
+  if (opt.max !== null && Number.isFinite(opt.max)) hi = opt.max;
+  if (hi === lo) hi = lo + 1;
+  const pal = palette(spec.palette);
+  const stops = pal.stops ?? PALETTES[0].stops!;
+
+  const cw = spec.plotWidth / nCols;
+  const ch = spec.plotHeight / rows;
+  const rowLabelW = Math.max(0, ...rowNames.map((n) => textWidth(n, tick)));
+  const colLabels = cols.map((c) => c.name);
+  const maxCol = Math.max(0, ...colLabels.map((l) => textWidth(l, tick)));
+  const want = spec.xAxis.labelAngle ?? "auto";
+  const angle = want === "auto" ? (maxCol > cw * 0.95 ? 45 : 0) : want;
+  const labelBlock = angle === 45 ? maxCol * Math.SQRT1_2 + tick * 0.7 : angle === 90 ? maxCol + tick * 0.3 : tick;
+  const yTitleW = spec.yAxis.title ? fs + style.axisTitleGap : 0;
+  const left = style.margin + yTitleW + rowLabelW + style.tickLabelGap * 2;
+  const top = topMargin({ ...spec, yAxis: { ...spec.yAxis, title: "" } }, style, fs);
+  const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
+  const legendW = opt.showLegend ? fs * 1.2 + 4 + Math.max(textWidth(fmtNum(hi, 1), tick), textWidth(fmtNum(lo, 1), tick)) + style.tickLabelGap * 2 + 8 : 0;
+  const xTitleH = spec.xAxis.title ? style.axisTitleGap + fs : 0;
+  const width = left + plot.w + legendW + style.margin + fs * 0.3;
+  const height = top + plot.h + style.tickLabelGap * 2 + labelBlock + xTitleH + style.margin;
+  const svg = new Svg(style);
+  const groups: Layout["groups"] = [];
+  const lines = opt.showValues ? (opt.second !== "none" ? 2 : 1) : opt.second !== "none" ? 1 : 0;
+  // Cell text shrinks to fit, but never below 5 pt (the journals' minimum).
+  const cellFont = Math.max(5, Math.min(tick, (ch * 0.8) / Math.max(1, lines * 1.15)));
+  const fitsText = lines > 0 && ch >= cellFont * lines * 1.05;
+
+  cols.forEach((col, c) => {
+    svg.raw(`<g data-role="series" data-series="${esc(col.id)}">`);
+    for (let r = 0; r < rows; r++) {
+      const x = plot.x + c * cw;
+      const y = plot.y + r * ch;
+      const v = cell(r, c);
+      const cv = colorValue(r, c);
+      const fill = cv === null ? "#ffffff" : mapColor(stops, (cv - lo) / (hi - lo));
+      svg.rect(x, y, cw, ch, fill, "#ffffff", Math.min(0.5, cw * 0.04), ` data-role="cell"`);
+      if (v === null || !fitsText) continue;
+      const parts: string[] = [];
+      if (opt.showValues) parts.push(fmtNum(v, opt.decimals));
+      if (opt.second !== "none") {
+        const s2 = heatSecond(table, opt.second, r, c);
+        if (s2 !== null) parts.push(opt.second.startsWith("pct") ? `${fmtNum(s2, opt.decimals)}%` : `${fmtNum(s2, Math.max(1, opt.decimals))}×`);
+      }
+      const ink = luminance(fill) > 0.4 ? "#000000" : "#ffffff";
+      const y0 = y + ch / 2 - ((parts.length - 1) * cellFont * 1.15) / 2 + cellFont * 0.35;
+      parts.forEach((t, k) => {
+        const size = k === 0 ? cellFont : cellFont * 0.85;
+        svg.parts.push(`<text x="${f2(x + cw / 2)}" y="${f2(y0 + k * cellFont * 1.15)}" font-family="${esc(style.fontFamily)}" font-weight="${k === 0 ? style.fontWeight : 400}" font-size="${f2(size)}" text-anchor="middle" fill="${ink}" data-role="cell-text">${esc(t)}</text>`);
+      });
+    }
+    svg.raw(`</g>`);
+    groups.push({ seriesId: col.id, cx: plot.x + (c + 0.5) * cw, halfWidth: cw / 2, bounds: { x: plot.x + c * cw, y: plot.y, w: cw, h: plot.h } });
+  });
+
+  // Row labels on the left, column labels below.
+  svg.raw(`<g data-role="yaxis">`);
+  rowNames.forEach((n, r) => svg.text(plot.x - style.tickLabelGap * 2, plot.y + (r + 0.5) * ch + tick * 0.35, n, tick, "end"));
+  if (spec.yAxis.title) {
+    const tx = style.margin + fs * 0.8;
+    const ty = plot.y + plot.h / 2;
+    svg.text(tx, ty, spec.yAxis.title, fs, "middle", ` transform="rotate(-90 ${f2(tx)} ${f2(ty)})"`);
+  }
+  svg.raw(`</g><g data-role="xaxis">`);
+  const ly = plot.y + plot.h + style.tickLabelGap * 2;
+  colLabels.forEach((l, i) => {
+    const cx = plot.x + cw * (i + 0.5);
+    if (angle === 45) svg.text(cx + tick * 0.35, ly + tick * 0.45, l, tick, "end", ` transform="rotate(-45 ${f2(cx + tick * 0.35)} ${f2(ly + tick * 0.45)})"`);
+    else if (angle === 90) svg.text(cx + tick * 0.35, ly, l, tick, "end", ` transform="rotate(-90 ${f2(cx + tick * 0.35)} ${f2(ly)})"`);
+    else svg.text(cx, ly + tick * 0.8, l, tick, "middle");
+  });
+  if (spec.xAxis.title) svg.text(plot.x + plot.w / 2, ly + labelBlock + style.axisTitleGap + fs * 0.8, spec.xAxis.title, fs, "middle");
+  svg.raw(`</g>`);
+
+  // Colour bar legend.
+  if (opt.showLegend) {
+    const lx = plot.x + plot.w + 8;
+    const bw = fs * 1.2;
+    const bh = Math.min(plot.h, Math.max(40, plot.h * 0.8));
+    const by = plot.y + (plot.h - bh) / 2;
+    const id = `hm-${esc(spec.id).replace(/[^a-zA-Z0-9-]/g, "")}`;
+    // Top of the bar is the high end of the scale.
+    const grad = [...stops].reverse().map((c, i) => `<stop offset="${f2((i / (stops.length - 1)) * 100)}%" stop-color="${esc(c)}"/>`).join("");
+    svg.raw(`<g data-role="legend"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">${grad}</linearGradient></defs>`);
+    svg.rect(lx, by, bw, bh, `url(#${id})`, "#000000", style.axisLineWidth);
+    const mid = (lo + hi) / 2;
+    [[hi, by], [mid, by + bh / 2], [lo, by + bh]].forEach(([v, y]) => {
+      svg.line(lx + bw, y, lx + bw + 2, y, "#000000", style.axisLineWidth);
+      svg.text(lx + bw + 2 + style.tickLabelGap, y + tick * 0.35, fmtNum(v, Math.abs(hi - lo) < 10 ? 1 : 0), tick, "start");
+    });
+    svg.raw(`</g>`);
+  }
+
+  const over: Pick<Layout, "title" | "annotations"> = { annotations: [] };
+  drawOverlays(svg, spec, style, plot, over);
+  return finish(svg, width, height, {
+    ...over,
+    refLines: [],
+    width,
+    height,
+    plot,
+    slot: cw,
+    groups,
+    yAxis: { min: 0, max: rows, log: false, region: { x: style.margin, y: plot.y, w: plot.x - style.margin, h: plot.h } },
     xAxis: null,
   });
 }

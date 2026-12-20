@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { renderGraph, seriesColor, uid, type Annotation, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
 import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
 import { round1, startDrag } from "./drag";
+import { NumField } from "./FormatPanel";
 import { AnnotationOptions, AxisOptions, GroupOptions, Popover, TitleOptions } from "./ObjectOptions";
 
-type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string });
+type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string } | { kind: "width" });
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -178,9 +179,9 @@ export function GraphView(p: Props) {
   return (
     <div className="graph-stage" onClick={(e) => e.target === e.currentTarget && (p.setSelected([]), setSelAnn([]))}>
       <div className="draw-tools" role="toolbar" aria-label="Add to graph">
-        <button onClick={() => addAnnotation("text")} title="Add a text box you can drag anywhere">+ Text</button>
-        <button onClick={() => addAnnotation("arrow")} title="Add an arrow; drag its ends to aim it">+ Arrow</button>
-        <button onClick={() => addAnnotation("line")} title="Add a line; drag its ends to place it">+ Line</button>
+        <button data-insert="text" onClick={() => addAnnotation("text")} title="Add a text box you can drag anywhere">+ Text</button>
+        <button data-insert="arrow" onClick={() => addAnnotation("arrow")} title="Add an arrow; drag its ends to aim it">+ Arrow</button>
+        <button data-insert="line" onClick={() => addAnnotation("line")} title="Add a line; drag its ends to place it">+ Line</button>
         {!spec.title && <button onClick={() => p.update((g) => ({ ...g, title: g.name }))} title="Add a title you can drag">+ Title</button>}
       </div>
       <div
@@ -205,14 +206,16 @@ export function GraphView(p: Props) {
             <div className="axis-grab xcat" title="Double-click for X axis options" style={{ left: plot.x * k, top: (plot.y + plot.h + 1) * k, width: plot.w * k, height: (layout.height - plot.y - plot.h - 2) * k }} onDoubleClick={openAxis("x")} />
           )}
           {columnGraph &&
+            spec.kind !== "heatmap" &&
             showHandles &&
             layout.groups.map((g) => (
               <div
                 key={g.seriesId}
                 className={`bar-handle ${dragging === "bar" ? "active" : ""}`}
-                title="Drag to change the width of every bar"
+                title="Drag to change the width of every bar. Double-click to type a width."
                 style={{ left: (g.cx + g.halfWidth) * k - 5, top: (g.bounds.y + g.bounds.h / 2) * k - 10 }}
                 onPointerDown={barDrag(g.cx)}
+                onDoubleClick={(e) => (e.stopPropagation(), setPop({ kind: "width", at: { x: e.clientX, y: e.clientY } }))}
               />
             ))}
           {layout.refLines.map((r) => (
@@ -279,11 +282,12 @@ export function GraphView(p: Props) {
       {pop && (
         <Popover
           at={pop.at}
-          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : anns.find((a) => a.id === pop.id)?.kind === "text" ? "Text box" : "Arrow or line"}
+          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : pop.kind === "width" ? (spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width") : anns.find((a) => a.id === pop.id)?.kind === "text" ? "Text box" : "Arrow or line"}
           onClose={() => setPop(null)}
         >
           {pop.kind === "axis" && <AxisOptions spec={spec} table={table} axis={pop.axis} update={p.update} />}
           {pop.kind === "title" && <TitleOptions spec={spec} update={p.update} />}
+          {pop.kind === "width" && <WidthOptions spec={spec} slot={layout.slot} update={p.update} />}
           {pop.kind === "group" && (
             <GroupOptions spec={spec} ids={allIds} names={allIds.map(groupName)} id={pop.id} color={seriesColor(spec.palette, Math.max(0, allIds.indexOf(pop.id)), allIds.length, spec.series[pop.id]?.color)} update={p.update} />
           )}
@@ -299,6 +303,22 @@ export function GraphView(p: Props) {
           )}
         </Popover>
       )}
+    </div>
+  );
+}
+
+const MM = 2.835;
+
+/** Type an exact bar width: as a percent of each group's slot (kept when the graph is resized) or in millimetres. */
+function WidthOptions({ spec, slot, update }: { spec: GraphSpec; slot: number; update: (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void }) {
+  const set = (w: number) => update((g) => ({ ...g, barWidth: Math.round(Math.min(1, Math.max(0.05, w)) * 1000) / 1000 }));
+  return (
+    <div className="width-options">
+      <div className="pair">
+        <NumField label="Percent of slot" value={Math.round(spec.barWidth * 1000) / 10} onChange={(v) => v !== null && set(v / 100)} placeholder="" />
+        <NumField label="Width (mm)" value={Math.round(((spec.barWidth * slot) / MM) * 100) / 100} onChange={(v) => v !== null && set((v * MM) / slot)} placeholder="" />
+      </div>
+      <p className="note">Percent keeps bars in proportion when the graph is resized. Millimetres are the printed width at 100%. Every bar changes together.</p>
     </div>
   );
 }

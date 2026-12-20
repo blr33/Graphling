@@ -1,4 +1,4 @@
-import type { Analysis, ColumnTable, GraphKind, GraphSpec, Project, XYTable } from "./model";
+import { DEFAULT_HEATMAP, type Analysis, type ColumnTable, type GraphKind, type GraphSpec, type Project, type XYTable } from "./model";
 import { DEFAULT_PALETTE, DEFAULT_STYLE, STYLES, type StyleName } from "./style";
 
 let counter = 0;
@@ -108,8 +108,8 @@ export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle 
     plotHeight: xy ? st.xy[1] : st.column[1],
     xAxis: { title: "", min: null, max: null, scale: "linear" },
     yAxis: { title: yTitle, min: null, max: null, scale: "linear" },
-    errorBars: kind === "box" ? "none" : "SD",
-    barWidth: kind === "scatter" ? 0.5 : 0.7,
+    errorBars: kind === "box" || kind === "violin" || kind === "heatmap" ? "none" : "SD",
+    barWidth: kind === "scatter" ? 0.5 : kind === "violin" ? 0.8 : 0.7,
     showPoints: kind === "bar",
     symbolSize: st.symbolSize,
     lineWidth: st.lineWidth,
@@ -119,6 +119,7 @@ export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle 
     series: {},
     controlSeparator: false,
     showBrackets: true,
+    ...(kind === "heatmap" ? { heatmap: { ...DEFAULT_HEATMAP } } : {}),
   };
 }
 

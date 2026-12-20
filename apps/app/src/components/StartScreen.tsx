@@ -33,6 +33,8 @@ const GRAPHS: Record<TableKind, { kind: GraphKind; name: string }[]> = {
     { kind: "scatter", name: "Scatter dot plot" },
     { kind: "bar", name: "Bar graph with points" },
     { kind: "box", name: "Box and whiskers" },
+    { kind: "violin", name: "Violin plot" },
+    { kind: "heatmap", name: "Heat map" },
   ],
   xy: [{ kind: "xy", name: "Points with error bars" }],
 };
@@ -42,6 +44,10 @@ function Thumbnail({ table, graph, style }: { table: TableKind; graph: GraphKind
     const t = table === "column" ? newColumnTable("t", true) : newXYTable("t", true);
     const g = newGraph(t.id, graph, "g", "", style);
     if (t.kind === "column") t.columns.forEach((c) => (c.name = ""));
+    if (t.kind === "column" && graph === "heatmap") {
+      t.columns.forEach((c, i) => (c.values = [3, 8, 5, 1].map((v, r) => ((v + i * 3 + r * 2) % 9) + 1)));
+      t.rowNames = [" ", " ", " ", " "];
+    }
     if (t.kind === "xy") {
       t.xTitle = "";
       t.datasets = t.datasets.slice(0, 1);

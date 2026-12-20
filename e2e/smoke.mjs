@@ -12,6 +12,10 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+const menu = async (name, item) => {
+  await page.click(`.menubar .menu > button:text-is('${name}')`);
+  await page.click(`.menu-list button:has-text('${item}')`);
+};
 const check = (cond, msg) => {
   if (!cond) throw new Error("FAILED: " + msg);
   console.log("ok  " + msg);
@@ -29,9 +33,9 @@ try {
   check((await page.locator('.graph-svg [data-role="bracket"]').count()) === 0, "a new table has no analysis until asked");
 
   // Full example data lives in its own gallery, in each journal style.
-  await page.click("button:has-text('Examples')");
+  await menu("File", "Open example data");
   await page.waitForSelector(".example-card");
-  check((await page.locator(".example-card").count()) === 6, "Examples gallery lists six example datasets");
+  check((await page.locator(".example-card").count()) === 7, "Examples gallery lists seven example datasets, including a heat map");
   await page.click(".examples-head button:has-text('Science')");
   await page.screenshot({ path: `${out}/2a-examples-science.png` });
   await page.click(".examples-head button:has-text('Nature')");
@@ -67,7 +71,7 @@ try {
 
   // Apply a palette to the whole graph, switch to bars.
   await page.click(".palette:has-text('Viridis, reversed')");
-  await page.click(".seg button:has-text('Bar')");
+  await page.click(".type-strip button[aria-label='Bar graph']");
   await page.screenshot({ path: `${out}/4-bars.png` });
   check((await page.locator('.graph-svg [data-role="bar"]').count()) === 5, "switching to a bar graph draws five bars");
 
@@ -82,7 +86,7 @@ try {
   check(Number(ymax) > ymax0, `dragging the Y axis down raised its maximum to ${ymax}`);
 
   // Export a vector PDF and check it holds drawing commands and text, not a picture.
-  const [download] = await Promise.all([page.waitForEvent("download"), page.click(".export-group button:has-text('PDF')")]);
+  const [download] = await Promise.all([page.waitForEvent("download"), menu("File", "PDF (vector)")]);
   const { readFileSync } = await import("node:fs");
   const pdfPath = `${out}/graph.pdf`;
   await download.saveAs(pdfPath);
@@ -114,7 +118,7 @@ try {
   await page.keyboard.press("Escape");
 
   // A new XY table with a dose-response fit.
-  await page.click("button:has-text('Examples')");
+  await menu("File", "Open example data");
   await page.click(".examples-head button:has-text('Cell')");
   await page.click(".example-card:has-text('DC50')");
   await page.waitForSelector('.graph-svg [data-role="fit"]');
@@ -124,7 +128,11 @@ try {
   await page.screenshot({ path: `${out}/8-fit-results.png` });
   // Tabs and naming.
   check((await page.locator(".tabs button").allInnerTexts()).join(",") === "Data,Graph,Analysis,Layout", "top tabs read Data, Graph, Analysis, Layout");
-  check((await page.locator(".navigator h4").allInnerTexts()).some((t) => /^analysis$/i.test(t)), "navigator says Analysis, not Results");
+  await page.click(".nav-mode button:has-text('By type')");
+  check((await page.locator(".navigator h4").allInnerTexts()).some((t) => /^analysis$/i.test(t)), "navigator (by type) says Analysis, not Results");
+  await page.click(".nav-mode button:has-text('By family')");
+  check((await page.locator(".navigator li.child").count()) >= 2, "by family, analyses and graphs sit under their data table");
+  check((await page.locator(".menubar .menu > button").allInnerTexts()).join(",") === "File,Edit,View,Insert,Format,Analyze,Window,Help", "menu bar reads File, Edit, View, Insert, Format, Analyze, Window, Help");
 
   // Double-click the Y axis: options card with scale, ticks and reference lines.
   await page.click(".navigator li:has(input[value='Degradation']) >> nth=1");
@@ -214,7 +222,7 @@ try {
   check(lclip.startsWith("<svg") && (lclip.match(/data-role="layout-graph"/g) ?? []).length === nSel, "Ctrl+C copies just the selected graphs as SVG");
   await page.keyboard.press("Escape");
   await page.screenshot({ path: `${out}/11-layout.png` });
-  const [ldl] = await Promise.all([page.waitForEvent("download"), page.click(".export-group button:has-text('PDF')")]);
+  const [ldl] = await Promise.all([page.waitForEvent("download"), menu("File", "PDF (vector)")]);
   await ldl.saveAs(`${out}/layout.pdf`);
   const lpdf = readFileSync(`${out}/layout.pdf`).toString("latin1");
   check(lpdf.startsWith("%PDF") && !/\/Subtype\s*\/Image/.test(lpdf), "layout PDF export is vector");
@@ -269,6 +277,40 @@ try {
   await page.waitForSelector(".import-modal");
   check(await page.locator(".proposal:has-text('X')").count() >= 1, "dropping a file on the window opens the importer, and an ascending first column offers X and Y");
   await page.click(".import-modal button:has-text('Cancel')");
+  // ---- Graph types, heat map, bar width dialog, assistant ----
+  await menu("File", "Open example data");
+  await page.click(".example-card:has-text('heat map')");
+  await page.waitForSelector('.graph-svg [data-role="cell"]');
+  check(await page.locator('.graph-svg [data-role="cell"]').count() === 24, "heat map example draws 6 × 4 cells");
+  check(await page.locator('.graph-svg [data-role="cell-text"]').count() === 48, "each heat map cell shows the value and its percent of the column");
+  await page.screenshot({ path: `${out}/13-heatmap.png` });
+  await page.selectOption(".format select:near(:text('Second line'))", "foldControl");
+  const t1 = await page.locator('.graph-svg [data-role="cell-text"]').nth(1).textContent();
+  check(t1 === "1.0×", `fold change against the control column reads 1.0× in the control (${t1})`);
+  await menu("Format", "Graph type");
+  await page.waitForSelector(".gallery-card");
+  check(await page.locator(".gallery-card .graph-thumb svg").count() === 6, "graph type gallery shows a picture for each of six types");
+  await page.click(".gallery-card:has-text('Violin plot')");
+  await page.waitForSelector('.graph-svg [data-role="violin"]');
+  check(true, "choosing Violin in the gallery redraws the graph as violins");
+  await page.click(".type-strip button[aria-label='Bar graph']");
+  await page.hover(".graph-svg");
+  await page.dblclick(".bar-handle >> nth=0");
+  await page.waitForSelector(".popover .width-options");
+  await page.fill(".width-options input >> nth=0", "40");
+  await page.press(".width-options input >> nth=0", "Enter");
+  const w40 = await page.locator('.graph-svg [data-role="bar"]').first().getAttribute("width");
+  await page.fill(".width-options input >> nth=0", "80");
+  await page.press(".width-options input >> nth=0", "Enter");
+  const w80 = await page.locator('.graph-svg [data-role="bar"]').first().getAttribute("width");
+  check(Math.abs(Number(w80) / Number(w40) - 2) < 0.02, `typing a bar width as a percent sets every bar (${w40} → ${w80} pt)`);
+  await page.mouse.click(5, 880);
+  await page.click(".assistant-fab");
+  await page.waitForSelector(".assistant-panel");
+  check(await page.locator(".assistant-panel button:has-text('Turn on the assistant')").count() === 1, "the assistant opens from the bottom-right button and is off until turned on");
+  await page.click(".assistant-panel button[aria-label='Minimise the assistant']");
+  check(await page.locator(".assistant-fab").count() === 1, "the assistant minimises back to its button");
+  await page.screenshot({ path: `${out}/14-menus.png` });
   check(errors.length === 0, `no errors in the page console${errors.length ? ": " + errors.join(" | ") : ""}`);
 } finally {
   await browser.close();

@@ -179,6 +179,33 @@ export const EXAMPLES: Example[] = [
       return { tables: [t], analyses: [a], graphs: [g] };
     },
   },
+  {
+    id: "heatmap-counts",
+    title: "Cell populations by treatment (heat map)",
+    description: "Cell counts for six populations under four treatments. Each cell shows the count and, beneath it, its percent of the column.",
+    build: (style) => {
+      const r = rng(83);
+      const pops: [string, number][] = [["T cells", 4200], ["B cells", 2100], ["NK cells", 640], ["Monocytes", 1500], ["Neutrophils", 3100], ["Dendritic cells", 210]];
+      const effect = [1, 0.7, 1.4, 1.1];
+      const t: ColumnTable = {
+        id: uid("t"),
+        kind: "column",
+        name: "Cell populations",
+        rowNames: pops.map((p) => p[0]),
+        columns: ["Vehicle", "Drug A", "Drug B", "Drug C"].map((name, c) => ({
+          id: uid("c"),
+          name,
+          values: pops.map(([, base], i) => Math.round(base * (i % 2 ? effect[c] : 1 / effect[c]) * (1 + r.normal(0, 0.08)))),
+        })),
+      };
+      t.controlId = t.columns[0].id;
+      const g = newGraph(t.id, "heatmap", "Cell populations", "", style);
+      g.heatmap = { ...g.heatmap!, second: "pctCol", decimals: 0 };
+      g.palette = "Yellow-green-blue";
+      g.panelLabel = "g";
+      return { tables: [t], analyses: [], graphs: [g] };
+    },
+  },
 ];
 
 export function buildExample(id: string, style: StyleName = DEFAULT_STYLE): ExampleBundle {

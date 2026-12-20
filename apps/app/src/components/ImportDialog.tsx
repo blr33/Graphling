@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { applyRecipe, newGraph, proposeRecipes, renderGraph, summarize, type ImportRecipe, type SourceFile } from "@graphling/plot";
-import { askAssistant, buildPayload, type AiSettings } from "../ai";
+import type { AiSettings } from "../ai";
+import { AssistantDock } from "./AssistantDock";
 import { runAnalysis } from "../analysis";
 import { graphFromRecipe } from "../importer";
 
-const KINDS: [ImportRecipe["graphKind"], string][] = [["scatter", "Dot plot"], ["bar", "Bar"], ["box", "Box"]];
+const KINDS: [ImportRecipe["graphKind"], string][] = [["scatter", "Dot plot"], ["bar", "Bar"], ["box", "Box"], ["violin", "Violin"], ["heatmap", "Heat map"]];
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 
 /** Draws the graph a recipe would make, for the previews. */
@@ -34,6 +35,8 @@ interface Props {
   style?: string;
   ai: AiSettings;
   onAiSettings: () => void;
+  assistantOpen: boolean;
+  setAssistantOpen: (v: boolean) => void;
   onApply: (r: ImportRecipe) => void;
   onCancel: () => void;
 }
@@ -51,9 +54,6 @@ export function ImportDialog(p: Props) {
   const [history, setHistory] = useState<ImportRecipe[]>([p.initial ?? proposals[0]?.recipe ?? fallback(sum)]);
   const [at, setAt] = useState(0);
   const recipe = history[at];
-  const [ask, setAsk] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [aiMsg, setAiMsg] = useState<string | null>(null);
   const built = useMemo(() => {
     try {
       return applyRecipe(source, recipe, "preview", "Preview");
@@ -87,23 +87,6 @@ export function ImportDialog(p: Props) {
     if (j < 0 || j >= order.length) return;
     [order[i], order[j]] = [order[j], order[i]];
     patch({ order });
-  };
-
-  const send = async () => {
-    if (!ask.trim()) return;
-    setBusy(true);
-    setAiMsg(null);
-    try {
-      const out = await askAssistant(p.ai, source, recipe, groups, ask.trim());
-      set(out.recipe);
-      setPicked("custom");
-      setAiMsg(out.explanation);
-      setAsk("");
-    } catch (e) {
-      setAiMsg(`Could not reach the assistant: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusy(false);
-    }
   };
 
   const numeric = sum.columns.filter((c) => c.numeric);
@@ -255,41 +238,20 @@ export function ImportDialog(p: Props) {
             )}
           </section>
 
-          <section className="ai-box">
-            <h4>Describe the changes you want</h4>
-            {p.ai.enabled ? (
-              <>
-                <textarea
-                  rows={3}
-                  value={ask}
-                  placeholder="For example: remove the underscores, make Beads the control in grey, and leave out Unstained."
-                  onChange={(e) => setAsk(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && send()}
-                />
-                <div className="ai-actions">
-                  <button className="primary" onClick={send} disabled={busy || !ask.trim()}>{busy ? "Working…" : "Send"}</button>
-                  <button className="link" onClick={p.onAiSettings}>Assistant settings</button>
-                </div>
-                {aiMsg && <p className="ai-reply">{aiMsg}</p>}
-                <details>
-                  <summary>What will be sent to Anthropic</summary>
-                  <pre>{JSON.stringify(buildPayload(source, recipe, groups, ask || "(your request)", p.ai.sendValues), null, 1)}</pre>
-                </details>
-              </>
-            ) : (
-              <>
-                <p className="note">The AI assistant is off. It can rename, regroup, choose the control and more from a plain-English request. It sends the file's column and sample names to Anthropic using your own API key, and only when you press Send.</p>
-                <button onClick={p.onAiSettings}>Turn on the assistant…</button>
-              </>
-            )}
-            {recipe.notes?.length ? <p className="note">Earlier requests: {recipe.notes.join(" · ")}</p> : null}
-          </section>
+          {recipe.notes?.length ? <p className="note">Assistant requests so far: {recipe.notes.join(" · ")}</p> : null}
         </div>
 
         <div className="modal-actions">
           <button onClick={p.onCancel}>Cancel</button>
           <button className="primary" onClick={() => p.onApply(recipe)} disabled={!groups.length}>{p.initial ? "Update graph" : "Create graph"}</button>
         </div>
+        <AssistantDock
+          ai={p.ai}
+          onSettings={p.onAiSettings}
+          open={p.assistantOpen}
+          setOpen={p.setAssistantOpen}
+          target={{ label: `Changes this import of ${source.name}`, source, recipe, groups, apply: (r) => (set(r), setPicked("custom")) }}
+        />
       </div>
     </div>
   );
