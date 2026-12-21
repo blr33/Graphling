@@ -16,6 +16,11 @@ const menu = async (name, item) => {
   await page.click(`.menubar .menu > button:text-is('${name}')`);
   await page.click(`.menu-list button:has-text('${item}')`);
 };
+/** Opens a small icon menu by its name and picks an item, going through a submenu if one is named. */
+const pick = async (name, ...path) => {
+  await page.click(`button.tool-btn[aria-label='${name}']`);
+  for (const [i, item] of path.entries()) await page.click(`.tool-popup ${i ? ".sub " : ""}.tool-row > button:has(.menu-label:text-is('${item}'))`);
+};
 const check = (cond, msg) => {
   if (!cond) throw new Error("FAILED: " + msg);
   console.log("ok  " + msg);
@@ -77,7 +82,7 @@ try {
   await page.screenshot({ path: `${out}/3-recolored.png` });
 
   // Apply a palette to the whole graph, switch to bars.
-  await page.click(".palette:has-text('Viridis, reversed')");
+  await pick("Colour palette", "Viridis, reversed");
   await page.click(".type-strip button[aria-label='Bar graph']");
   await page.screenshot({ path: `${out}/4-bars.png` });
   check((await page.locator('.graph-svg [data-role="bar"]').count()) === 5, "switching to a bar graph draws five bars");
@@ -135,9 +140,9 @@ try {
   await page.screenshot({ path: `${out}/8-fit-results.png` });
   // Tabs and naming.
   check((await page.locator(".tabs button").allInnerTexts()).join(",") === "Data,Graph,Analysis,Layout", "top tabs read Data, Graph, Analysis, Layout");
-  await page.click(".nav-mode button:has-text('By type')");
+  await pick("Group the list", "By type");
   check((await page.locator(".navigator h4").allInnerTexts()).some((t) => /^analysis$/i.test(t)), "navigator (by type) says Analysis, not Results");
-  await page.click(".nav-mode button:has-text('By family')");
+  await pick("Group the list", "By family");
   check((await page.locator(".navigator li.child").count()) >= 2, "by family, analyses and graphs sit under their data table");
   check((await page.locator(".menubar .menu > button").allInnerTexts()).join(",") === "File,Edit,View,Insert,Format,Analyze,Window,Help", "menu bar reads File, Edit, View, Insert, Format, Analyze, Window, Help");
 
@@ -185,8 +190,8 @@ try {
   check((await scaleSel.inputValue()) === "linear", "the Format menu sets the Y axis scale");
 
   // Text boxes and arrows on the graph.
-  await page.click(".draw-tools button:has-text('+ Text')");
-  await page.click(".draw-tools button:has-text('+ Arrow')");
+  await pick("Text", "Text box");
+  await pick("Lines", "Arrow");
   check((await page.locator('.graph-svg text[data-role="annotation"]').count()) === 1 && (await page.locator('.graph-svg path[data-role="annotation"]').count()) === 1, "a text box and an arrow (with a filled head) are added");
   const tx = async () => Number(await page.locator('.graph-svg text[data-role="annotation"]').getAttribute("x"));
   const x0 = await tx();
@@ -201,6 +206,23 @@ try {
   check((await page.locator('.graph-svg text[data-role="annotation"]').innerHTML()) === "DC50 = 8 nM", "double-clicking a text box edits it");
   await page.keyboard.press("Escape");
   await page.screenshot({ path: `${out}/9-annotated.png` });
+
+  // Shapes, callouts and symbols from the icon menus.
+  const anns = () => page.locator(".ann-hit").count();
+  const a0 = await anns();
+  await pick("Shapes", "Shapes", "Ellipse");
+  await pick("Shapes", "Callouts", "Rounded");
+  await pick("Lines", "Double-headed arrow");
+  check((await anns()) === a0 + 3, "an ellipse, a callout and a double-headed arrow are added from the menus");
+  check((await page.locator(".end-handle").count()) === 2, "the new arrow is selected, with a handle at each end");
+  await page.click("button.tool-btn[aria-label='Symbols']");
+  await page.click(".tool-grid button[aria-label='micro']");
+  check((await page.locator('.graph-svg text[data-role="annotation"]').allTextContents()).includes("µ"), "a symbol is added as a text box");
+  await page.focus("button.tool-btn[aria-label='Shapes']");
+  for (const key of ["ArrowDown", "ArrowDown", "ArrowRight", "Enter"]) await page.keyboard.press(key);
+  check((await anns()) === a0 + 5, "the menus work from the keyboard");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Control+z");
+  check((await anns()) === a0, "undo removes them again");
 
   // Column graph: label angle from the X axis options.
   await page.click(".navigator li:has(input[value='Target engagement']) >> nth=1");
@@ -224,14 +246,16 @@ try {
   await page.waitForSelector(".page-paper");
   const nGraphs = await page.locator(".navigator li:has(.nav-icon:has-text('◫'))").count();
   check((await page.locator(".item-hit").count()) === nGraphs, `new layout holds all ${nGraphs} graphs`);
+  await pick("Page size");
   await page.fill("input[aria-label='Page width (mm)']", "120");
   await page.press("input[aria-label='Page width (mm)']", "Enter");
   const pw = (await page.locator(".page-paper").boundingBox()).width;
   check(Math.abs(pw - 120 * 2.835 * 1.6) < 3, `typing a page width resizes the page (${pw.toFixed(0)} px)`);
   await page.fill("input[aria-label='Page width (mm)']", "183");
   await page.press("input[aria-label='Page width (mm)']", "Enter");
-  await page.click(".layout-tools button:has-text('Arrange')");
-  await page.click(".layout-tools button:has-text('+ Text')");
+  await page.keyboard.press("Escape");
+  await pick("Arrange", "Line up in rows");
+  await pick("Text", "Text box");
   const pc = await page.locator(".page-corner").boundingBox();
   const h0 = (await page.locator(".page-paper").boundingBox()).height;
   await page.mouse.move(pc.x + 6, pc.y + 6);
@@ -290,7 +314,7 @@ try {
   await page.press("input[aria-label='Rename DrugA']", "Enter");
   await page.waitForSelector("input[aria-label='Rename Drug A']");
   check(true, "a group can be renamed in the preview");
-  await page.click(".undo-pair button:has-text('Undo')");
+  await page.click(".undo-pair button[aria-label='Undo in this window']");
   await page.waitForSelector("input[aria-label='Rename DrugA']");
   check(true, "Undo reverses the rename");
   await page.click(".import-edit .seg button:has-text('Bar')");
@@ -400,7 +424,7 @@ try {
   check((await page.locator(".import-banner select[aria-label='Arrangement'] option").count()) === 2 && (await page.locator(".import-banner button:has-text('Rebuild from original')").count()) === 1, "the new table says where it came from and can be rearranged or rebuilt");
   await page.screenshot({ path: `${out}/16b-converted-table.png` });
   await page.locator(".navigator .nav-name").evaluateAll((els) => els.find((e) => e.value === "Graph 1")?.focus());
-  await page.click("button[aria-label='Undo']");
+  await page.click(".toolbar button[aria-label='Undo']");
   await page.waitForSelector(`.type-strip button.on[aria-label='${kindBefore}']`, { timeout: 5000 });
   check((await navCount()) === tablesBefore, "one undo removes the converted table and restores the graph as it was");
   await page.click(".assistant-fab");

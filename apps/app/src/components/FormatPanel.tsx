@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { IconMenu } from "./IconMenu";
 import { GRAPH_TYPES, GraphThumb, typeName } from "./GraphTypes";
 import { LogOptions, SCALES, SeparatorOptions, ValueLabelOptions, withScale } from "./ObjectOptions";
 import { COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type ScaleName, type SeriesFormat } from "@graphling/plot";
@@ -142,31 +143,37 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
 
       <section>
         <h4>Colors</h4>
-        <div className="palettes">
-          {PALETTES.map((pal) => (
-            <button
-              key={pal.name}
-              className={`palette ${spec.palette === pal.name ? "on" : ""}`}
-              title={`Recolor the whole graph with ${pal.name}`}
-              onClick={() => update((g) => ({ ...g, palette: pal.name, series: Object.fromEntries(Object.entries(g.series).map(([k, v]) => [k, { ...v, color: undefined }])) }))}
-            >
-              <span className="swatches">
-                {paletteSwatches(pal.name, 6).map((c, i) => (
-                  <i key={i} style={{ background: c }} />
-                ))}
-              </span>
-              <span>
-                {pal.name}
-                {COLORBLIND_SAFE.has(pal.name) && <span className="cvd-safe" title="These colours stay distinguishable for people with each common type of colour blindness (checked by simulation)">✓ colour-blind safe</span>}
-              </span>
-            </button>
-          ))}
-        </div>
+        <IconMenu
+          label="Colour palette"
+          className="grow palette-menu"
+          icon={<Swatches name={spec.palette} />}
+          text={spec.palette}
+          items={PALETTES.map((pal) => ({
+            label: pal.name,
+            icon: <Swatches name={pal.name} />,
+            checked: spec.palette === pal.name,
+            hint: COLORBLIND_SAFE.has(pal.name) ? "Colour-blind safe: these colours stay distinguishable for people with each common type of colour blindness (checked by simulation)" : undefined,
+            note: COLORBLIND_SAFE.has(pal.name) ? "colour-blind safe" : undefined,
+            run: () => update((g) => ({ ...g, palette: pal.name, series: Object.fromEntries(Object.entries(g.series).map(([k, v]) => [k, { ...v, color: undefined }])) })),
+          }))}
+        />
         <div className="color-row">
           <input type="color" value={currentColor} onChange={(e) => setSeries({ color: e.target.value }, "color")} aria-label="Color" />
-          <span>
-            {props.selected.length === 0 ? "All groups" : props.selected.length === ids.length ? "All groups (selected)" : `${props.selected.length} selected: ${props.selected.map((id) => names[ids.indexOf(id)]).filter(Boolean).join(", ")}`}
-          </span>
+          <IconMenu
+            label="Groups to colour"
+            className="grow"
+            text={props.selected.length === 0 || props.selected.length === ids.length ? "All groups" : props.selected.map((id) => names[ids.indexOf(id)]).filter(Boolean).join(", ")}
+            items={[
+              { label: "All groups", checked: props.selected.length === 0, run: () => props.setSelected([]) },
+              "sep",
+              ...ids.map((id, i) => ({
+                label: names[i] || `Group ${i + 1}`,
+                checked: props.selected.includes(id),
+                stay: true,
+                run: () => props.setSelected(props.selected.includes(id) ? props.selected.filter((x) => x !== id) : [...props.selected, id]),
+              })),
+            ]}
+          />
         </div>
         {isColumn && !heat && (
           <div className="color-row">
@@ -174,10 +181,6 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
             <span>Point colour{targets.some((t) => spec.series[t]?.pointColor) && <> · <button className="link" onClick={() => setSeries({ pointColor: undefined }, "pcolor-reset")}>default</button></>}</span>
           </div>
         )}
-        <div className="row-buttons">
-          <button onClick={() => props.setSelected(ids)}>Select all</button>
-          <button onClick={() => props.setSelected([])} disabled={!props.selected.length}>Clear selection</button>
-        </div>
       </section>
 
       {!heat && <section>
@@ -319,5 +322,15 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
         </section>
       )}
     </aside>
+  );
+}
+
+function Swatches({ name }: { name: string }) {
+  return (
+    <span className="swatches">
+      {paletteSwatches(name, 6).map((c, i) => (
+        <i key={i} style={{ background: c }} />
+      ))}
+    </span>
   );
 }

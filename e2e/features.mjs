@@ -79,10 +79,10 @@ try {
   // Layout: rulers, snapping, panel letters, copy style.
   await menu("Insert", "Layout page");
   await page.waitForSelector(".page-paper");
-  const add = page.locator("select[aria-label='Add a graph']");
-  const opts = await add.locator("option").evaluateAll((o) => o.map((x) => x.value).filter(Boolean));
-  await add.selectOption(opts[0]);
-  await add.selectOption(opts[1]);
+  for (const i of [0, 1]) {
+    await page.click("button.tool-btn[aria-label='Add a graph']");
+    await page.locator(".tool-popup .tool-row > button").nth(i).click();
+  }
   check((await page.locator(".ruler-x .tick").count()) > 20, "the layout page has millimetre rulers");
   const hits = page.locator(".item-hit");
   const b0 = await hits.nth(0).boundingBox();
@@ -96,7 +96,8 @@ try {
   await page.mouse.up();
   const b1b = await hits.nth(1).boundingBox();
   check(guides > 0 && Math.abs(b1b.y - b0.y) < 1, `dragging snaps the graph level with its neighbour and shows ${guides} guide line(s)`);
-  await page.click("button:has-text('Letter panels')");
+  await page.click("button.tool-btn[aria-label='Arrange']");
+  await page.click(".tool-popup button:has-text('Letter the panels')");
   await page.waitForTimeout(300);
   check((await page.locator('.page-paper [data-role="panel-label"]').count()) >= 2, "Letter panels adds a, b to the graphs");
   await page.screenshot({ path: `${out}/f7-layout-letters.png` });

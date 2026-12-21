@@ -60,6 +60,7 @@ async function move(x, y, ms = 600) {
 }
 async function center(sel, fx = 0.5, fy = 0.5) { const bb = await page.locator(sel).first().boundingBox(); if (!bb) throw new Error("no box " + sel); return [bb.x + bb.width * fx, bb.y + bb.height * fy]; }
 async function click(sel, opt = {}) { const [x, y] = await center(sel, opt.fx, opt.fy); await move(x, y, opt.ms ?? 650); await sleep(120); await page.mouse.down(); await sleep(70); await page.mouse.up(); await sleep(opt.after ?? 350); }
+async function pick(menu, item, opt = {}) { await click(`button.tool-btn[aria-label='${menu}']`); await click(`.tool-popup .tool-row > button:has(.menu-label:text-is('${item}'))`, opt); }
 async function dbl(sel, opt = {}) { const [x, y] = await center(sel, opt.fx, opt.fy); await move(x, y, opt.ms ?? 650); await sleep(150); await page.mouse.dblclick(x, y, { delay: 60 }); await sleep(opt.after ?? 500); }
 async function drag(x1, y1, x2, y2, ms = 900) { await move(x1, y1); await sleep(150); await page.mouse.down(); await sleep(120); await move(x2, y2, ms); await sleep(150); await page.mouse.up(); cx = x2; cy = y2; await sleep(300); }
 const cap = (t) => page.evaluate((t) => window.__cap(t), t);
@@ -92,7 +93,7 @@ await click(".example-card:has-text('Target engagement')", { after: 700 });
 await page.waitForSelector('.graph-svg [data-role="bracket"]');
 await click(".seg button:has-text('Bar')", { after: 500 });
 // zoom in so the graph fills the screen
-for (let i = 0; i < 2; i++) await click(".zoom button >> nth=1", { ms: i ? 250 : 600, after: 200 });
+await pick("Zoom", "150%", { after: 300 });
 await cap("Statistics and significance brackets update live");
 await move(700, 420, 700); await sleep(1100);
 await shot("s2");
@@ -145,13 +146,13 @@ mark("recolor");
 await cap("7. Select every group, then recolor in one click");
 await click('.graph-svg [data-series] >> nth=1', { after: 300 });
 await page.keyboard.press("Control+a"); await sleep(700);
-await click(".palette:has-text('Viridis, reversed')", { after: 700 });
+await pick("Colour palette", "Viridis, reversed", { after: 700 });
 await move(cx - 500, cy + 80, 700); await page.mouse.click(cx, cy); await sleep(300);
 
 // 9. Annotate
 mark("annotate");
 await cap("8. Add text or arrows and drag them into place");
-await click(".draw-tools button:has-text('+ Text')", { after: 400 });
+await pick("Text", "Text box", { after: 400 });
 const hit = await page.locator(".ann-hit").last().boundingBox();
 const ya = await page.locator(".axis-grab.y").boundingBox();
 await drag(hit.x + hit.width / 2, hit.y + hit.height / 2, ya.x + ya.width + 150, ya.y + ya.height * 0.12, 800);
@@ -165,7 +166,7 @@ mark("layout");
 await cap("9. Arrange figures on a page, then copy straight into Illustrator");
 await click(".tabs button:has-text('Layout')", { after: 800 });
 await page.waitForSelector(".page-paper");
-await click(".layout-tools button:has-text('Arrange')", { after: 800 });
+await pick("Arrange", "Line up in rows", { after: 800 });
 const paper = await page.locator(".page-paper").boundingBox();
 await drag(paper.x + 6, paper.y + 6, paper.x + paper.width - 10, paper.y + paper.height - 10, 1000);
 await sleep(500); await cap(null); await sleep(300); await page.keyboard.press("Control+c"); await sleep(2200);

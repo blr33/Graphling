@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Icon } from "./Icons";
 import { applyRecipe, findPlates, newGraph, proposeRecipes, recipeText, renderGraph, summarize, type ImportRecipe, type SourceFile } from "@graphling/plot";
 import type { AiSettings } from "../ai";
 import { AssistantDock } from "./AssistantDock";
@@ -110,8 +111,8 @@ export function ImportDialog(p: Props) {
             </p>
           </div>
           <div className="undo-pair">
-            <button onClick={() => setAt(Math.max(0, at - 1))} disabled={at === 0} title="Undo the last change in this window">Undo</button>
-            <button onClick={() => setAt(Math.min(history.length - 1, at + 1))} disabled={at >= history.length - 1}>Redo</button>
+            <button onClick={() => setAt(Math.max(0, at - 1))} disabled={at === 0} className="icon-btn" title="Undo the last change in this window" aria-label="Undo in this window"><Icon name="undo" /></button>
+            <button onClick={() => setAt(Math.min(history.length - 1, at + 1))} disabled={at >= history.length - 1} className="icon-btn" title="Redo" aria-label="Redo in this window"><Icon name="redo" /></button>
           </div>
         </div>
 

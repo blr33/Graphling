@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PAGE_SIZES, panelLetters, readingOrder, renderPage, snapMove, styleFor, uid, type Annotation, type SnapGuide, type GraphSpec, type LayoutItem, type LayoutPage, type PlacedSource, type Rect } from "@graphling/plot";
-import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
+import { AnnotationHandles, annotationTitle, makeAnnotation, moveAnnotation, type InsertKind } from "./AnnotationHandles";
 import { round1, startDrag, type Pt } from "./drag";
+import { Icon } from "./Icons";
+import { IconMenu } from "./IconMenu";
+import { InsertTools } from "./InsertTools";
 import { AnnotationOptions, Popover } from "./ObjectOptions";
 
 type PageUpdate = (fn: (p: LayoutPage) => LayoutPage, coalesce?: string) => void;
@@ -15,7 +18,6 @@ interface Props {
   selected: string[];
   setSelected: (ids: string[]) => void;
   onOpenGraph: (graphId: string) => void;
-  onCopy: () => void;
   /** Sets each graph's panel letter (graph id → letter). */
   onPanelLetters: (letters: Map<string, string>) => void;
   zoom: number;
@@ -55,7 +57,6 @@ export function LayoutView(p: Props) {
   const boundsOf = new Map(rendered.bounds.map((b) => [b.id, b.bounds]));
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const [pop, setPop] = useState<{ id: string; at: Pt } | null>(null);
-  const [addGraph, setAddGraph] = useState("");
   const anns = page.items.filter((i): i is Annotation => i.kind !== "graph");
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   // Holding Alt (Option) while dragging turns snapping off.
@@ -94,7 +95,7 @@ export function LayoutView(p: Props) {
             ? i
             : i.kind === "graph"
               ? { ...i, x: round1(i.x + dx), y: round1(i.y + dy) }
-              : { ...i, x: round1(i.x + dx), y: round1(i.y + dy), ...(i.x2 !== undefined ? { x2: round1(i.x2 + dx), y2: round1((i.y2 ?? i.y) + dy) } : {}) },
+              : moveAnnotation(i, dx, dy),
         ),
       }),
       key,
@@ -102,6 +103,13 @@ export function LayoutView(p: Props) {
   const add = (item: LayoutItem) => {
     p.update((pg) => ({ ...pg, items: [...pg.items, item] }));
     p.setSelected([item.id]);
+  };
+  const insert = (kind: InsertKind, text?: string) => add(makeAnnotation(kind, uid("a"), { x: page.width / 2, y: (kind === "text" ? 20 : page.height / 2) + (anns.length % 6) * 14 }, 8, text));
+  /** Adds a character to the selected text, or as a new text box when no text is selected. */
+  const addSymbol = (ch: string) => {
+    const target = p.selected.length === 1 ? anns.find((a) => a.id === p.selected[0] && a.text) : undefined;
+    if (target) p.update((pg) => ({ ...pg, items: pg.items.map((i) => (i.id === target.id && i.kind !== "graph" ? { ...i, text: (i.text ?? "") + ch } : i)) }));
+    else insert("text", ch);
   };
   const select = (id: string, additive: boolean) => p.setSelected(additive ? (p.selected.includes(id) ? p.selected.filter((x) => x !== id) : [...p.selected, id]) : [id]);
 
@@ -158,34 +166,41 @@ export function LayoutView(p: Props) {
 
   return (
     <div className="layout-view">
-      <div className="layout-tools" role="toolbar" aria-label="Layout tools">
-        <select value={addGraph} onChange={(e) => (placeGraph(e.target.value), setAddGraph(""))} aria-label="Add a graph">
-          <option value="">+ Add graph…</option>
-          {p.graphs.map((g) => (
-            <option key={g.id} value={g.id}>{g.name}</option>
-          ))}
-        </select>
-        <button data-insert="text" onClick={() => add(makeAnnotation("text", uid("a"), { x: page.width / 2, y: 20 + (anns.length % 6) * 14 }, 8))}>+ Text</button>
-        <button data-insert="arrow" onClick={() => add(makeAnnotation("arrow", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Arrow</button>
-        <button data-insert="line" onClick={() => add(makeAnnotation("line", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Line</button>
-        <button onClick={() => p.update((pg) => arrange(pg, sources))} title="Line the graphs up in rows">Arrange</button>
-        <button onClick={letterPanels} title="Letter the graphs a, b, c… (or A, B, C… for Science and Cell styles) in reading order">Letter panels</button>
+      <div className="icon-bar layout-tools" role="toolbar" aria-label="Layout tools">
+        <IconMenu
+          label="Add a graph"
+          icon={<Icon name="addGraph" />}
+          items={p.graphs.length ? p.graphs.map((g) => ({ label: g.name, icon: <Icon name="graph" />, run: () => placeGraph(g.id) })) : [{ label: "No graphs yet", disabled: true }]}
+        />
         <span className="sep" />
-        <select value={sizeName} onChange={(e) => {
-          const s = PAGE_SIZES.find((x) => x.name === e.target.value);
-          if (s) p.update((pg) => ({ ...pg, width: s.width, height: s.height }));
-        }} aria-label="Page size">
-          <option value="">Custom size</option>
-          {PAGE_SIZES.map((s) => (
-            <option key={s.name} value={s.name}>{s.name}</option>
-          ))}
-        </select>
-        <MmInput label="Page width (mm)" value={page.width} onChange={(v) => p.update((pg) => ({ ...pg, width: v }))} />
-        ×
-        <MmInput label="Page height (mm)" value={page.height} onChange={(v) => p.update((pg) => ({ ...pg, height: v }))} />
-        mm
+        <InsertTools onInsert={(kind) => insert(kind)} onSymbol={addSymbol} />
         <span className="sep" />
-        <button onClick={p.onCopy} title="Copy the selection, or the whole page if nothing is selected, as vectors (Ctrl/⌘+C)">{p.selected.length ? `Copy ${p.selected.length} selected` : "Copy page"}</button>
+        <IconMenu
+          label="Arrange"
+          icon={<Icon name="arrange" />}
+          items={[
+            { label: "Line up in rows", icon: <Icon name="arrange" />, run: () => p.update((pg) => arrange(pg, sources)) },
+            { label: "Letter the panels", icon: <Icon name="letters" />, hint: "Letter the graphs a, b, c… (or A, B, C… for Science and Cell styles) in reading order", run: letterPanels },
+          ]}
+        />
+        <IconMenu
+          label="Page size"
+          icon={<Icon name="page" />}
+          items={[
+            ...PAGE_SIZES.map((s) => ({ label: s.name, checked: s.name === sizeName, run: () => p.update((pg) => ({ ...pg, width: s.width, height: s.height })) })),
+            "sep",
+            {
+              custom: (
+                <>
+                  <MmInput label="Page width (mm)" value={page.width} onChange={(v) => p.update((pg) => ({ ...pg, width: v }))} />
+                  ×
+                  <MmInput label="Page height (mm)" value={page.height} onChange={(v) => p.update((pg) => ({ ...pg, height: v }))} />
+                  mm
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
       <div className="page-stage">
         <div className="ruler-frame">
@@ -281,7 +296,7 @@ export function LayoutView(p: Props) {
       </div>
       <p className="hint layout-hint">Graphs snap to each other's edges and centres, to a 3 mm gap, and to the page. Hold Alt (Option) while dragging to place freely.</p>
       {pop && popItem && (
-        <Popover at={pop.at} title={popItem.kind === "text" ? "Text box" : "Arrow or line"} onClose={() => setPop(null)}>
+        <Popover at={pop.at} title={annotationTitle(popItem)} onClose={() => setPop(null)}>
           <AnnotationOptions
             a={popItem}
             onChange={(patch, c) => p.update((pg) => ({ ...pg, items: pg.items.map((i) => (i.id === pop.id ? ({ ...i, ...patch } as LayoutItem) : i)) }), c)}
