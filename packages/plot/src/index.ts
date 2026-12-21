@@ -13,3 +13,4 @@ export * from "./plates";
 export * from "./snap";
 export * from "./copystyle";
 export * from "./colorvision";
+export * from "./convert";

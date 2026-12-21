@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { GRAPH_TYPES, GraphThumb, switchKind, typeName } from "./GraphTypes";
+import { GRAPH_TYPES, GraphThumb, typeName } from "./GraphTypes";
 import { SeparatorOptions, ValueLabelOptions } from "./ObjectOptions";
-import { COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
+import { COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -31,7 +31,7 @@ export function NumField(props: { label: string; value: number | null; onChange:
   );
 }
 
-export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses: Analysis[]; selected: string[]; setSelected: (ids: string[]) => void; update: GraphUpdate; onGallery: () => void }) {
+export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses: Analysis[]; selected: string[]; setSelected: (ids: string[]) => void; update: GraphUpdate; onGallery: () => void; onPickKind: (k: GraphKind) => void }) {
   const { spec, table, update } = props;
   const [more, setMore] = useState(false);
   const ids = table.kind === "column" ? table.columns.map((c) => c.id) : table.datasets.map((d) => d.id);
@@ -58,8 +58,8 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
       <section>
         <h4>Graph type</h4>
         <div className="type-strip" role="group" aria-label="Graph type">
-          {GRAPH_TYPES.filter((t) => t.table === table.kind).map((t) => (
-            <button key={t.kind} className={spec.kind === t.kind ? "on" : ""} title={t.name} aria-label={t.name} onClick={() => update((g) => switchKind(g, t.kind))}>
+          {GRAPH_TYPES.map((t) => (
+            <button key={t.kind} className={`${spec.kind === t.kind ? "on" : ""}${t.table !== table.kind ? " other-table" : ""}`} title={t.table === table.kind ? t.name : `${t.name} (converts your table; the original stays as it is)`} aria-label={t.name} onClick={() => props.onPickKind(t.kind)}>
               <GraphThumb kind={t.kind} size={40} />
             </button>
           ))}

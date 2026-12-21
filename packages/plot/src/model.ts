@@ -28,7 +28,24 @@ export interface ColumnTable {
   excluded?: Exclusion[];
   /** Set when the table is built from an imported file by a saved recipe. */
   import?: TableImport;
+  /** Set when the table is a converted copy of another table (made so a graph type can use it). */
+  derived?: TableDerivation;
 }
+
+/** Records which table a converted table was made from, and how, so it can be rebuilt or changed. */
+export interface TableDerivation {
+  fromId: string;
+  layout: ConvertLayout;
+  at: string;
+}
+
+/**
+ * How a table is rearranged into the other kind of table.
+ * XY to column: "datasetsAsGroups" (one group per data set), "xAsGroups" (one group per X value),
+ * "xAsRows" (row titles from X, one column per data set, replicate means in the cells).
+ * Column to XY: "groupsAsX" (each group is one X position), "columnsAsDatasets" (each group is a data set, X = row number).
+ */
+export type ConvertLayout = "datasetsAsGroups" | "xAsGroups" | "xAsRows" | "groupsAsX" | "columnsAsDatasets";
 
 export interface XYTable {
   id: string;
@@ -43,6 +60,7 @@ export interface XYTable {
   /** Values left out of graphs and analyses (kept in the table). */
   excluded?: Exclusion[];
   import?: TableImport;
+  derived?: TableDerivation;
 }
 
 /** An imported file, kept exactly as it was read. Tables are rebuilt from it by their recipe. */

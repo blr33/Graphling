@@ -1,6 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   buildExample,
+  convertTable,
+  needsConversion,
+  rebuildConverted,
+  tableKindFor,
+  type ConvertLayout,
   emptyProject,
   newAnalysis,
   newColumnTable,
@@ -49,7 +54,7 @@ import { parseProject, renderPage, uid, type ImportRecipe, type SourceFile } fro
 import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
 import { AssistantDock, type AssistantTarget } from "./components/AssistantDock";
-import { GRAPH_TYPES, GraphGallery, switchKind } from "./components/GraphTypes";
+import { ConvertDialog, DerivedBanner, GRAPH_TYPES, GraphGallery, switchKind } from "./components/GraphTypes";
 import { MenuBar, keys, type Menu } from "./components/MenuBar";
 import { useNativeMenu } from "./nativeMenu";
 
@@ -87,6 +92,8 @@ export function App() {
   const [zoom, setZoom] = useState(1);
   // Graph type gallery: change the current graph's type, or pick a type for a new graph of a table.
   const [gallery, setGallery] = useState<{ mode: "change" } | { mode: "new"; tableId: string } | null>(null);
+  // Conversion prompt: a graph type was picked that needs the other kind of table.
+  const [converting, setConverting] = useState<{ tableId: string; kind: GraphKind; graphId?: string } | null>(null);
   const [assistantOpen, setAssistantOpenRaw] = useState(() => localStorage.getItem("graphling-assistant-open") === "1");
   const setAssistantOpen = (v: boolean) => (setAssistantOpenRaw(v), localStorage.setItem("graphling-assistant-open", v ? "1" : "0"));
   const [navMode, setNavModeRaw] = useState<"family" | "type">(() => (localStorage.getItem("graphling-nav") === "type" ? "type" : "family"));
@@ -164,6 +171,38 @@ export function App() {
     const g = newGraph(t.id, kind ?? (t.kind === "column" ? "scatter" : "xy"), `Graph ${n}`);
     update((p) => ({ ...p, graphs: [...p.graphs, g] }));
     setSel({ type: "graph", id: g.id });
+  };
+
+  /**
+   * Picks a graph type for a new graph of a table, or for an existing graph. If the table cannot be
+   * drawn as that type, the conversion prompt opens instead of blocking the choice.
+   */
+  const pickKind = (k: GraphKind, t: DataTable, graphId?: string) => {
+    if (needsConversion(t, k)) return setConverting({ tableId: t.id, kind: k, graphId });
+    if (graphId) updateGraph(graphId)((g) => switchKind(g, k));
+    else addGraph(t, k);
+  };
+
+  /** Makes (or reuses) a converted copy of a table and points a new or existing graph at it, as one undoable step. */
+  const convertAndGraph = (c: { tableId: string; kind: GraphKind; graphId?: string }, layout: ConvertLayout) => {
+    const original = table(c.tableId);
+    if (!original) return;
+    const reuse = project.tables.find((t) => t.derived?.fromId === original.id && t.derived.layout === layout && t.kind === tableKindFor(c.kind));
+    const target = reuse ?? convertTable(original, layout);
+    const old = c.graphId ? project.graphs.find((g) => g.id === c.graphId) : undefined;
+    let g: GraphSpec;
+    if (old) {
+      // Same graph (so layouts that use it keep it), redrawn from the new table with its name and titles kept.
+      g = { ...newGraph(target.id, c.kind, old.name, old.yAxis.title, old.styleName && old.styleName in STYLES ? (old.styleName as StyleName) : undefined), id: old.id, title: old.title };
+    } else g = newGraph(target.id, c.kind, `Graph ${project.graphs.length + 1}`);
+    update((p) => ({
+      ...p,
+      tables: reuse ? p.tables : [...p.tables, target],
+      graphs: old ? p.graphs.map((x) => (x.id === old.id ? g : x)) : [...p.graphs, g],
+    }));
+    setSel({ type: "graph", id: g.id });
+    setConverting(null);
+    setMessage(reuse ? `Drawn from “${target.name}”, made earlier from this table.` : `Made “${target.name}”. The original table is unchanged.`);
   };
 
   const runNew = (tableId: string, type: AnalysisType, name: string, options: Analysis["options"]) => {
@@ -463,7 +502,7 @@ export function App() {
         c.push({ id: `err-${e[0]}`, label: `Error bars: ${e[1]}`, hint: "error bars", run: () => ug((g) => ({ ...g, errorBars: e[0] })) });
       c.push({ id: "gallery", label: "Change graph type…", hint: "kind gallery heat map violin", run: () => setGallery({ mode: "change" }) });
       for (const t of GRAPH_TYPES)
-        if (currentTable?.kind === t.table) c.push({ id: `kind-${t.kind}`, label: `Graph type: ${t.name.toLowerCase()}`, hint: "change", run: () => ug((g) => switchKind(g, t.kind)) });
+        if (currentTable) c.push({ id: `kind-${t.kind}`, label: `Graph type: ${t.name.toLowerCase()}`, hint: currentTable.kind === t.table ? "change" : "change convert table", run: () => pickKind(t.kind, currentTable, currentGraph.id) });
       for (const n of Object.keys(STYLES) as StyleName[]) {
         const st = STYLES[n];
         c.push({ id: `style-${n}`, label: `Style: ${st.label}`, hint: "journal preset font size", run: () => ug((g) => ({ ...g, styleName: n, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: (g.kind === "xy" ? st.xy : st.column)[0], plotHeight: (g.kind === "xy" ? st.xy : st.column)[1] })) });
@@ -820,6 +859,20 @@ export function App() {
                 <button className="primary" onClick={() => setAnalyzeFor(currentTable.id)}>Analyze</button>
                 <button onClick={() => addGraph(currentTable)}>New graph</button>
               </div>
+              {currentTable.derived && (
+                <DerivedBanner
+                  table={currentTable}
+                  original={table(currentTable.derived.fromId)}
+                  onOpenOriginal={(id) => setSel({ type: "table", id })}
+                  onRebuild={(layout) => {
+                    const orig = table(currentTable.derived!.fromId);
+                    if (!orig) return;
+                    updateTable(currentTable.id)((t) => rebuildConverted(t, orig, layout));
+                    setMessage(layout === currentTable.derived!.layout ? "Rebuilt from the original table. Undo brings back the previous values." : "Rearranged. Undo brings back the previous arrangement.");
+                  }}
+                  onDetach={() => updateTable(currentTable.id)((t) => ({ ...t, derived: undefined }))}
+                />
+              )}
               {currentTable.import ? (
                 <>
                   <div className="import-banner">
@@ -889,7 +942,7 @@ export function App() {
         </main>
 
         {currentGraph && currentTable && showFormat && (
-          <FormatPanel onGallery={() => setGallery({ mode: "change" })} spec={currentGraph} table={currentTable} analyses={project.analyses} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} />
+          <FormatPanel onGallery={() => setGallery({ mode: "change" })} onPickKind={(k) => pickKind(k, currentTable, currentGraph.id)} spec={currentGraph} table={currentTable} analyses={project.analyses} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} />
         )}
       </div>
 
@@ -927,12 +980,15 @@ export function App() {
           current={gallery.mode === "change" ? currentGraph?.kind : undefined}
           table={gallery.mode === "change" ? currentTable : table(gallery.tableId)}
           onPick={(k) => {
-            if (gallery.mode === "change" && currentGraph) updateGraph(currentGraph.id)((g) => switchKind(g, k));
-            else if (gallery.mode === "new" && table(gallery.tableId)) addGraph(table(gallery.tableId)!, k);
             setGallery(null);
+            if (gallery.mode === "change" && currentGraph && currentTable) pickKind(k, currentTable, currentGraph.id);
+            else if (gallery.mode === "new" && table(gallery.tableId)) pickKind(k, table(gallery.tableId)!);
           }}
           onClose={() => setGallery(null)}
         />
+      )}
+      {converting && table(converting.tableId) && (
+        <ConvertDialog table={table(converting.tableId)!} kind={converting.kind} onConvert={(layout) => convertAndGraph(converting, layout)} onCancel={() => setConverting(null)} />
       )}
       {tips && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setTips(false)}>

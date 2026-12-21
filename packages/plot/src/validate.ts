@@ -5,6 +5,7 @@ import type { Project } from "./model";
 
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const MAX_ITEMS = 10000;
+const LAYOUTS = new Set(["datasetsAsGroups", "xAsGroups", "xAsRows", "groupsAsX", "columnsAsDatasets"]);
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, MAX_ITEMS) : []);
@@ -59,6 +60,12 @@ export function parseProject(text: string): Project {
           return { key: x.key, at: typeof x.at === "string" ? x.at : "", ...(typeof x.reason === "string" ? { reason: x.reason } : {}) };
         });
     if (typeof t.name !== "string") t.name = "Data";
+    if (t.derived !== undefined) {
+      const d = t.derived as Record<string, unknown> | undefined;
+      const ok = isObj(d) && typeof d.fromId === "string" && typeof d.layout === "string" && LAYOUTS.has(d.layout);
+      if (ok) t.derived = { fromId: d.fromId, layout: d.layout, at: typeof d.at === "string" ? d.at : "" };
+      else delete t.derived;
+    }
   }
   const ids = new Set(tables.map((t) => t.id));
   const analyses = arr(p.analyses).filter((a) => isObj(a) && typeof a.id === "string" && ids.has(a.tableId as string) && isObj(a.options));

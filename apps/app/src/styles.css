@@ -439,3 +439,21 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .vision-grayscale .graph-svg, .vision-grayscale .thumb { filter: url(#vision-grayscale); }
 .vision-banner { background: #fff7d6; border: 1px solid #ecd58a; padding: 4px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 6px; }
 .palette .cvd-safe { font-size: 10px; color: #1b7f4b; margin-left: 4px; }
+
+/* Conversion prompt for graph types that need the other kind of table */
+.convert-tag { font-style: normal; font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; }
+.type-strip button.other-table { opacity: 0.7; border-style: dashed; }
+.convert-modal p { font-size: 13px; line-height: 1.5; }
+.convert-body { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(280px, 1.1fr); gap: 16px; margin-top: 8px; }
+.convert-options { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.convert-options legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+.convert-options label { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; }
+.convert-options label.selected { border-color: var(--select); box-shadow: 0 0 0 3px rgba(34, 195, 166, 0.2); }
+.convert-options label > span { display: flex; flex-direction: column; gap: 2px; }
+.convert-preview { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.convert-preview .graph-thumb { width: 240px; }
+.mini-table { border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.mini-table th, .mini-table td { border: 1px solid var(--line); padding: 2px 6px; text-align: right; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+.mini-table thead th { background: var(--accent-soft); text-align: center; }
+.mini-table td.more { text-align: center; color: var(--muted); }
+.import-banner select { font: inherit; }

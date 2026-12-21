@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { DEFAULT_HEATMAP, newColumnTable, newGraph, newXYTable, renderGraph, type ColumnTable, type DataTable, type GraphKind, type GraphSpec, type StyleName } from "@graphling/plot";
+import { useMemo, useState } from "react";
+import { DEFAULT_HEATMAP, convertOptions, convertTable, layoutLabel, layoutNeeds, layoutsFrom, sameContent, newColumnTable, newGraph, newXYTable, renderGraph, type Cell, type ColumnTable, type ConvertLayout, type DataTable, type GraphKind, type GraphSpec, type StyleName } from "@graphling/plot";
 
 export interface GraphType {
   kind: GraphKind;
@@ -54,7 +54,10 @@ export function GraphThumb({ kind, style, size = 72 }: { kind: GraphKind; style?
   return <span className="graph-thumb" style={{ width: size }} aria-hidden dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-/** A gallery of every graph type, with a cartoon for each. Types that need a different kind of table are shown but disabled. */
+/**
+ * A gallery of every graph type, with a cartoon for each. Every type can be picked: types that
+ * need a different kind of table say so, and picking one opens the conversion prompt.
+ */
 export function GraphGallery(props: { current?: GraphKind; table?: DataTable; onPick: (k: GraphKind) => void; onClose: () => void }) {
   const tableKind = props.table?.kind;
   return (
@@ -65,10 +68,11 @@ export function GraphGallery(props: { current?: GraphKind; table?: DataTable; on
           {GRAPH_TYPES.map((t) => {
             const ok = !tableKind || tableKind === t.table;
             return (
-              <button key={t.kind} className={`gallery-card ${props.current === t.kind ? "selected" : ""}`} disabled={!ok} onClick={() => props.onPick(t.kind)} title={ok ? "" : `Needs ${t.table === "xy" ? "an XY" : "a column"} table`}>
+              <button key={t.kind} className={`gallery-card ${props.current === t.kind ? "selected" : ""}`} onClick={() => props.onPick(t.kind)} title={ok ? "" : `Uses ${t.table === "xy" ? "an XY" : "a column"} table. Graphling will offer to make one from your data; your table stays as it is.`}>
                 <GraphThumb kind={t.kind} size={120} />
                 <strong>{t.name}</strong>
-                <span>{ok ? t.blurb : `Needs ${t.table === "xy" ? "an XY" : "a column"} table.`}</span>
+                <span>{t.blurb}</span>
+                {!ok && <em className="convert-tag">Converts your table</em>}
               </button>
             );
           })}
@@ -78,6 +82,138 @@ export function GraphGallery(props: { current?: GraphKind; table?: DataTable; on
           <button onClick={props.onClose}>Close</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A few rows of a table, read-only, for previews. */
+export function TablePreview({ table, rows = 6, cols = 6 }: { table: DataTable; rows?: number; cols?: number }) {
+  const f = (v: Cell | undefined) => (v === null || v === undefined ? "" : String(+v.toPrecision(4)));
+  if (table.kind === "column") {
+    const n = Math.max(0, ...table.columns.map((c) => c.values.length));
+    const shown = table.columns.slice(0, cols);
+    return (
+      <table className="mini-table">
+        <thead>
+          <tr>
+            {table.rowNames && <th />}
+            {shown.map((c) => <th key={c.id}>{c.name}</th>)}
+            {table.columns.length > cols && <th>…</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: Math.min(n, rows) }, (_, r) => (
+            <tr key={r}>
+              {table.rowNames && <th>{table.rowNames[r] ?? ""}</th>}
+              {shown.map((c) => <td key={c.id}>{f(c.values[r])}</td>)}
+              {table.columns.length > cols && <td />}
+            </tr>
+          ))}
+          {n > rows && <tr><td colSpan={shown.length + 2} className="more">{n - rows} more rows</td></tr>}
+        </tbody>
+      </table>
+    );
+  }
+  const subs = table.datasets.flatMap((d) => d.values.map((v, k) => ({ key: `${d.id}-${k}`, head: table.replicates > 1 ? `${d.name} Y${k + 1}` : d.name, v })));
+  const shown = subs.slice(0, cols);
+  return (
+    <table className="mini-table">
+      <thead>
+        <tr>
+          <th>X{table.xTitle ? `: ${table.xTitle}` : ""}</th>
+          {shown.map((s) => <th key={s.key}>{s.head}</th>)}
+          {subs.length > cols && <th>…</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {table.x.slice(0, rows).map((x, r) => (
+          <tr key={r}>
+            <th>{f(x)}</th>
+            {shown.map((s) => <td key={s.key}>{f(s.v[r])}</td>)}
+            {subs.length > cols && <td />}
+          </tr>
+        ))}
+        {table.x.length > rows && <tr><td colSpan={shown.length + 2} className="more">{table.x.length - rows} more rows</td></tr>}
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * Shown when a graph type needs a different kind of table. Explains what the graph needs, offers
+ * each way of rearranging the data with a live preview, and makes a new linked table on request.
+ */
+export function ConvertDialog(props: { table: DataTable; kind: GraphKind; onConvert: (layout: ConvertLayout) => void; onCancel: () => void }) {
+  const options = useMemo(() => convertOptions(props.table, props.kind), [props.table, props.kind]);
+  const [layout, setLayout] = useState<ConvertLayout | undefined>(options[0]?.layout);
+  const preview = useMemo(() => (layout ? convertTable(props.table, layout, { keepId: "preview" }) : undefined), [props.table, layout]);
+  const svg = useMemo(() => {
+    if (!preview) return "";
+    const g = newGraph(preview.id, props.kind, "preview");
+    g.plotWidth = 150;
+    g.plotHeight = 110;
+    return renderGraph(g, preview).svg;
+  }, [preview, props.kind]);
+  const need = props.kind === "xy" ? "an XY table" : "a column table";
+  return (
+    <div className="modal-backdrop top-layer" onMouseDown={(e) => e.target === e.currentTarget && props.onCancel()}>
+      <div className="modal wide convert-modal" role="dialog" aria-label="Convert the table for this graph">
+        <h2>{typeName(props.kind)} needs {need}</h2>
+        <p>
+          {layoutNeeds(props.kind)} “{props.table.name}” is {props.table.kind === "xy" ? "an XY table" : "a column table"}. Graphling can copy your data into a new {props.kind === "xy" ? "XY" : "column"} table, linked to the original, and draw the graph from that. <strong>Your original table stays as it is.</strong>
+        </p>
+        <div className="convert-body">
+          <fieldset className="convert-options">
+            <legend>How should the data be arranged?</legend>
+            {options.map((o) => (
+              <label key={o.layout} className={layout === o.layout ? "selected" : ""}>
+                <input type="radio" name="layout" checked={layout === o.layout} onChange={() => setLayout(o.layout)} />
+                <span>
+                  <strong>{o.label}</strong>
+                  <span className="note">{o.detail}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <div className="convert-preview" aria-live="polite">
+            <strong>Preview</strong>
+            {preview && <TablePreview table={preview} />}
+            <span className="graph-thumb" aria-label={`Preview of the ${typeName(props.kind)}`} dangerouslySetInnerHTML={{ __html: svg }} />
+          </div>
+        </div>
+        <p className="note">You can change the arrangement later from the new table, rebuild it after editing the original, or undo with {navigator.platform.includes("Mac") ? "⌘Z" : "Ctrl+Z"}.</p>
+        <div className="modal-actions">
+          <button onClick={props.onCancel}>Cancel</button>
+          <button className="primary" disabled={!layout} onClick={() => layout && props.onConvert(layout)}>Convert and draw graph</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Banner above a converted table: where it came from, and ways to rearrange, rebuild or detach it. */
+export function DerivedBanner(props: { table: DataTable; original?: DataTable; onOpenOriginal: (id: string) => void; onRebuild: (layout: ConvertLayout) => void; onDetach: () => void }) {
+  const d = props.table.derived!;
+  const o = props.original;
+  const stale = useMemo(() => !!o && !sameContent(convertTable(o, d.layout, { keepId: "x" }), props.table), [o, d.layout, props.table]);
+  if (!o)
+    return (
+      <div className="import-banner">
+        <span>Converted from a table that has since been deleted. The values here are kept.</span>
+        <button onClick={props.onDetach}>Remove this note</button>
+      </div>
+    );
+  return (
+    <div className="import-banner">
+      <span>
+        Converted from <button className="link" onClick={() => props.onOpenOriginal(o.id)}>{o.name}</button>, arranged as{" "}
+        <select aria-label="Arrangement" value={d.layout} onChange={(e) => props.onRebuild(e.target.value as ConvertLayout)}>
+          {layoutsFrom(o).map((l) => <option key={l} value={l}>{layoutLabel(l)}</option>)}
+        </select>
+        . The original is unchanged.{stale && <strong> This table no longer matches the original.</strong>}
+      </span>
+      <button className={stale ? "primary" : ""} onClick={() => props.onRebuild(d.layout)} title="Copy the original's current values again. Edits made here are replaced; undo brings them back.">Rebuild from original</button>
+      <button onClick={props.onDetach} title="Stop treating this as a copy of the original">Unlink</button>
     </div>
   );
 }
