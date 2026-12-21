@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { GRAPH_TYPES, GraphThumb, typeName } from "./GraphTypes";
-import { SeparatorOptions, ValueLabelOptions } from "./ObjectOptions";
-import { COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type SeriesFormat } from "@graphling/plot";
+import { LogOptions, SCALES, SeparatorOptions, ValueLabelOptions, withScale } from "./ObjectOptions";
+import { COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type ScaleName, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -28,6 +28,22 @@ export function NumField(props: { label: string; value: number | null; onChange:
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
       />
     </label>
+  );
+}
+
+/** Linear or log scale for one axis, with the log settings below it. */
+function ScaleSelect(props: { axis: "x" | "y"; spec: GraphSpec; table: DataTable; update: GraphUpdate }) {
+  const key = props.axis === "y" ? "yAxis" : "xAxis";
+  return (
+    <>
+      <label className="field wide">
+        <span>Scale</span>
+        <select aria-label={`${props.axis.toUpperCase()} axis scale`} value={props.spec[key].scale} onChange={(e) => props.update((g) => ({ ...g, [key]: withScale(g[key], e.target.value as ScaleName) }))}>
+          {SCALES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
+      </label>
+      <LogOptions {...props} />
+    </>
   );
 }
 
@@ -181,13 +197,11 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
           <span>Title</span>
           <input value={spec.yAxis.title} onChange={(e) => update((g) => ({ ...g, yAxis: { ...g.yAxis, title: e.target.value } }), "ytitle")} />
         </label>
-        {!heat && <><div className="pair">
+        {!heat && <><ScaleSelect axis="y" spec={spec} table={table} update={update} />
+        <div className="pair">
           <NumField label="Minimum" value={spec.yAxis.min} onChange={(v) => update((g) => ({ ...g, yAxis: { ...g.yAxis, min: v } }))} />
           <NumField label="Maximum" value={spec.yAxis.max} onChange={(v) => update((g) => ({ ...g, yAxis: { ...g.yAxis, max: v } }))} />
         </div>
-        <label className="check">
-          <input type="checkbox" checked={spec.yAxis.scale === "log10"} onChange={(e) => update((g) => ({ ...g, yAxis: { ...g.yAxis, scale: e.target.checked ? "log10" : "linear", min: null, max: null } }))} /> Log scale
-        </label>
         {(spec.yAxis.min !== null || spec.yAxis.max !== null) && (
           <button className="link" onClick={() => update((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null } }))}>Reset to automatic range</button>
         )}</>}
@@ -210,6 +224,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
             </select>
           </label>
         )}
+        {!isColumn && <ScaleSelect axis="x" spec={spec} table={table} update={update} />}
         <p className="note">Double-click an axis on the graph for ticks and reference lines.</p>
         {!isColumn && (
           <div className="pair">

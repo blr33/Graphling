@@ -7,6 +7,9 @@ const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const MAX_ITEMS = 10000;
 const LAYOUTS = new Set(["datasetsAsGroups", "xAsGroups", "xAsRows", "groupsAsX", "columnsAsDatasets"]);
 
+const SCALES = new Set(["linear", "log10", "log2", "ln"]);
+const TICK_FORMATS = new Set(["auto", "number", "power", "exponent"]);
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, MAX_ITEMS) : []);
 
@@ -72,6 +75,10 @@ export function parseProject(text: string): Project {
   const graphs = arr(p.graphs).filter((g) => isObj(g) && typeof g.id === "string" && ids.has(g.tableId as string) && isObj(g.xAxis) && isObj(g.yAxis));
   for (const g of graphs as Record<string, unknown>[]) {
     if (!isObj(g.series)) g.series = {};
+    for (const ax of [g.xAxis, g.yAxis] as Record<string, unknown>[]) {
+      if (!SCALES.has(ax.scale as string)) ax.scale = "linear";
+      if (ax.tickFormat !== undefined && !TICK_FORMATS.has(ax.tickFormat as string)) delete ax.tickFormat;
+    }
     if (g.heatmap !== undefined && !isObj(g.heatmap)) delete g.heatmap;
   }
   const sources = arr(p.sources).filter((x) => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && typeof x.text === "string");

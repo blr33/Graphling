@@ -55,11 +55,16 @@ import { openTextFile, saveFile } from "./fileio";
 import { useProject } from "./store";
 import { AssistantDock, type AssistantTarget } from "./components/AssistantDock";
 import { ConvertDialog, DerivedBanner, GRAPH_TYPES, GraphGallery, switchKind } from "./components/GraphTypes";
+import { SCALES, withScale } from "./components/ObjectOptions";
 import { MenuBar, keys, type Menu } from "./components/MenuBar";
 import { useNativeMenu } from "./nativeMenu";
 
 type Kind = "table" | "analysis" | "graph" | "layout" | "source";
 type Sel = { type: Kind; id: string } | null;
+/** The axes of a graph that hold numbers, and so can be linear or logarithmic. */
+const logAxes = (g: GraphSpec): { key: "xAxis" | "yAxis"; name: string }[] =>
+  g.kind === "heatmap" ? [] : g.kind === "xy" ? [{ key: "yAxis", name: "Y" }, { key: "xAxis", name: "X" }] : [{ key: "yAxis", name: "Y" }];
+
 const TABS: [Kind, string][] = [["table", "Data"], ["graph", "Graph"], ["analysis", "Analysis"], ["layout", "Layout"]];
 const AUTOSAVE = "graphling-autosave";
 
@@ -491,7 +496,9 @@ export function App() {
         { id: "exp-svg", label: "Export graph as SVG", hint: "vector save", run: () => doExport("svg") },
         { id: "exp-pdf", label: "Export graph as PDF", hint: "vector save", run: () => doExport("pdf") },
         { id: "exp-png", label: "Export graph as PNG (300 dpi)", hint: "image save", run: () => doExport("png") },
-        { id: "log-y", label: currentGraph.yAxis.scale === "log10" ? "Use linear Y axis" : "Use log scale on Y axis", hint: "logarithmic axis", run: () => ug((g) => ({ ...g, yAxis: { ...g.yAxis, scale: g.yAxis.scale === "log10" ? "linear" : "log10", min: null, max: null } })) },
+        ...logAxes(currentGraph).flatMap(({ key, name }) =>
+          SCALES.filter((s) => s.id !== currentGraph[key].scale).map((s) => ({ id: `scale-${key}-${s.id}`, label: `${name} axis: ${s.label} scale`, hint: "log logarithmic log2 log10 ln linear axis scale", run: () => ug((g) => ({ ...g, [key]: withScale(g[key], s.id) })) })),
+        ),
         { id: "auto-y", label: "Automatic Y axis range", hint: "reset rescale", run: () => ug((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null } })) },
         { id: "brackets", label: currentGraph.showBrackets ? "Hide significance brackets" : "Show significance brackets", hint: "asterisks stars p value", run: () => ug((g) => ({ ...g, showBrackets: !g.showBrackets })) },
         { id: "sep", label: currentGraph.controlSeparator ? "Hide control separator line" : "Show control separator line", hint: "vertical line control", run: () => ug((g) => ({ ...g, controlSeparator: !g.controlSeparator })) },
@@ -694,7 +701,11 @@ export function App() {
               },
             })),
             "sep",
-            { label: currentGraph.yAxis.scale === "log10" ? "Linear Y axis" : "Log Y axis", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, yAxis: { ...g.yAxis, scale: g.yAxis.scale === "log10" ? "linear" : "log10", min: null, max: null } })), disabled: currentGraph.kind === "heatmap" },
+            ...logAxes(currentGraph).flatMap(({ key, name }) => [
+              { heading: `${name} axis scale` },
+              ...SCALES.map((s) => ({ label: s.label, checked: currentGraph[key].scale === s.id, run: () => updateGraph(currentGraph.id)((g) => ({ ...g, [key]: withScale(g[key], s.id) })) })),
+            ]),
+            "sep",
             { label: "Automatic axis range", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null }, xAxis: { ...g.xAxis, min: null, max: null } })) },
             { label: "Line after the control group", checked: currentGraph.controlSeparator, run: () => updateGraph(currentGraph.id)((g) => ({ ...g, controlSeparator: !g.controlSeparator })), disabled: !(currentTable?.kind === "column" && currentTable.controlId) },
             { label: "Show individual points", checked: currentGraph.showPoints || currentGraph.kind === "scatter", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, showPoints: !g.showPoints })), disabled: currentGraph.kind === "scatter" || currentGraph.kind === "heatmap" },

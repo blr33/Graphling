@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, suggestGap, uid, type AxisGap, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type SeriesFormat } from "@graphling/plot";
+import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, hiddenByLog, suggestGap, uid, type AxisGap, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type ScaleName, type SeriesFormat, type TickFormat } from "@graphling/plot";
 import { NumField } from "./FormatPanel";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
@@ -39,6 +39,59 @@ export function Popover(props: { at: { x: number; y: number }; title: string; on
 
 const DASHES: [LineDash, string][] = [["solid", "Solid"], ["dashed", "Dashed"], ["dotted", "Dotted"]];
 
+/** Axis scales, with the short name used on buttons and the full name used in menus. */
+export const SCALES: { id: ScaleName; short: string; label: string }[] = [
+  { id: "linear", short: "Linear", label: "Linear" },
+  { id: "log2", short: "Log 2", label: "Log 2" },
+  { id: "log10", short: "Log 10", label: "Log 10" },
+  { id: "ln", short: "Ln", label: "Natural log (ln)" },
+];
+
+/** Changing the scale clears the typed range, which rarely suits the new scale. */
+export const withScale = (ax: AxisSpec, scale: ScaleName): AxisSpec => ({ ...ax, scale, min: null, max: null, tickInterval: null });
+
+const TICK_EXAMPLES: Record<Exclude<ScaleName, "linear">, [string, string, string]> = {
+  log10: ["10, 100, 1000", "10¹, 10², 10³", "1, 2, 3"],
+  log2: ["2, 4, 8", "2¹, 2², 2³", "1, 2, 3"],
+  ln: ["2.718, 7.389, 20.09", "e¹, e², e³", "1, 2, 3"],
+};
+
+/** Settings that only a log axis has, and a note when some values cannot be shown on it. */
+export function LogOptions(props: { spec: GraphSpec; table: DataTable; axis: "x" | "y"; update: GraphUpdate }) {
+  const { spec, axis } = props;
+  const key = axis === "y" ? "yAxis" : "xAxis";
+  const ax = spec[key];
+  if (ax.scale === "linear") return null;
+  const [num, pow, exp] = TICK_EXAMPLES[ax.scale];
+  const set = (patch: Partial<AxisSpec>) => props.update((g) => ({ ...g, [key]: { ...g[key], ...patch } }));
+  const hidden = hiddenByLog(spec, props.table)[axis];
+  return (
+    <>
+      <label className="field wide">
+        <span>Tick labels</span>
+        <select aria-label={`${axis.toUpperCase()} tick labels`} value={ax.tickFormat ?? "auto"} onChange={(e) => set({ tickFormat: e.target.value as TickFormat })}>
+          <option value="auto">Automatic</option>
+          <option value="number">Values ({num})</option>
+          <option value="power">Powers ({pow})</option>
+          <option value="exponent">Exponents only ({exp})</option>
+        </select>
+      </label>
+      {ax.scale === "log10" && (
+        <label className="check">
+          <input type="checkbox" checked={ax.minorTicks !== false} onChange={(e) => set({ minorTicks: e.target.checked })} /> Minor ticks
+        </label>
+      )}
+      {hidden > 0 && (
+        <p className="note" data-role="log-hidden">
+          {hidden === 1 ? `1 ${axis.toUpperCase()} value is` : `${hidden} ${axis.toUpperCase()} values are`} zero or negative and cannot be drawn on a log axis.
+          {axis === "y" ? " Means and error bars still include them." : " If your X values are already logarithms, keep this axis linear."}
+        </p>
+      )}
+      {((ax.min !== null && ax.min <= 0) || (ax.max !== null && ax.max <= 0)) && <p className="note">A log axis needs limits above zero, so the zero or negative limit is ignored.</p>}
+    </>
+  );
+}
+
 /** Axis options, as in Prism's Format Axes dialog: scale, range, ticks and reference lines. */
 export function AxisOptions(props: { spec: GraphSpec; table: DataTable; axis: "x" | "y"; update: GraphUpdate }) {
   const { spec, axis, update } = props;
@@ -57,12 +110,13 @@ export function AxisOptions(props: { spec: GraphSpec; table: DataTable; axis: "x
       {!categorical && (
         <>
           <div className="seg small" role="group" aria-label="Scale">
-            {(["linear", "log10"] as const).map((s) => (
-              <button key={s} className={ax.scale === s ? "on" : ""} onClick={() => set({ scale: s, min: null, max: null, tickInterval: null })}>
-                {s === "linear" ? "Linear" : "Log 10"}
+            {SCALES.map((s) => (
+              <button key={s.id} className={ax.scale === s.id ? "on" : ""} title={s.label} onClick={() => set(withScale(ax, s.id))}>
+                {s.short}
               </button>
             ))}
           </div>
+          <LogOptions spec={spec} table={props.table} axis={axis} update={update} />
           <div className="pair">
             <NumField label="Minimum" value={ax.min} onChange={(v) => set({ min: v })} />
             <NumField label="Maximum" value={ax.max} onChange={(v) => set({ max: v })} />
@@ -182,7 +236,7 @@ function GapOptions(props: { ax: AxisSpec; table: DataTable; set: (patch: Partia
 function refDefault(spec: GraphSpec, axis: "x" | "y") {
   const ax = axis === "y" ? spec.yAxis : spec.xAxis;
   if (ax.min !== null && ax.max !== null) return Number(((ax.min + ax.max) / 2).toPrecision(3));
-  return axis === "y" ? (ax.scale === "log10" ? 1 : 50) : 0;
+  return axis === "y" ? (ax.scale === "linear" ? 50 : 1) : ax.scale === "linear" ? 0 : 1;
 }
 
 export function AnnotationOptions(props: { a: Annotation; onChange: (patch: Partial<Annotation>, coalesce?: string) => void; onDelete: () => void }) {

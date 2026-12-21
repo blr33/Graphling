@@ -1,7 +1,7 @@
 import { describe } from "@graphling/stats";
 import { withoutExcluded } from "./exclusions";
 import { DEFAULT_HEATMAP, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
-import { brokenScale, linearScale, logScale, type Scale, type ScaleBreak } from "./scale";
+import { brokenScale, linearScale, logScale, splitPower, type Scale, type ScaleBreak } from "./scale";
 import { PALETTES, mapColor, palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
 
 export interface Bracket {
@@ -139,13 +139,47 @@ export function renderGraph(spec: GraphSpec, table0: DataTable, extras: RenderEx
   return table.kind === "column" ? renderColumn(spec, table, extras) : renderXY(spec, table, extras);
 }
 
-function makeScale(axis: GraphSpec["yAxis"], lo: number, hi: number, includeZero: boolean, allowGap = false): Scale {
+function makeScale(axis: GraphSpec["yAxis"], lo: number, hi: number, includeZero: boolean, allowGap = false, bars = false): Scale {
   const g = axis.gap;
   if (allowGap && g && axis.scale === "linear") {
     const b = brokenScale(lo, hi, axis.min, axis.max, includeZero, Number(g.from), Number(g.to), Number(g.lowerPercent) / 100, axis.tickInterval);
     if (b) return b;
   }
-  return axis.scale === "log10" ? logScale(lo, hi, axis.min, axis.max) : linearScale(lo, hi, axis.min, axis.max, includeZero, axis.tickInterval);
+  if (axis.scale === "linear") return linearScale(lo, hi, axis.min, axis.max, includeZero, axis.tickInterval);
+  return logScale(lo, hi, axis.min, axis.max, { scale: axis.scale, tickFormat: axis.tickFormat, minorTicks: axis.minorTicks !== false, bars });
+}
+
+/** Raised exponents are drawn smaller than the rest of the tick label. */
+const EXP_SCALE = 0.7;
+
+const tickLabelWidth = (label: string, size: number) => {
+  const p = splitPower(label);
+  return p ? textWidth(p.base, size) + textWidth(p.exp, size * EXP_SCALE) : textWidth(label, size);
+};
+
+/**
+ * Draws a tick label. Powers are two plain text elements that meet at one point, because
+ * PDF and Illustrator do not reliably keep superscript formatting.
+ */
+function drawTickLabel(svg: Svg, x: number, y: number, label: string, size: number, anchor: "middle" | "end") {
+  const p = splitPower(label);
+  if (!p) return svg.text(x, y, label, size, anchor);
+  const expW = textWidth(p.exp, size * EXP_SCALE);
+  const join = anchor === "end" ? x - expW : x + (textWidth(p.base, size) - expW) / 2;
+  svg.text(join, y, p.base, size, "end");
+  svg.text(join + size * 0.04, y - size * 0.38, p.exp, size * EXP_SCALE, "start");
+}
+
+/**
+ * How many table values are at or below zero on an axis that is logarithmic. They have no
+ * logarithm, so they are not drawn; the app tells the user rather than dropping them silently.
+ */
+export function hiddenByLog(spec: GraphSpec, table0: DataTable): { x: number; y: number } {
+  if (spec.kind === "heatmap") return { x: 0, y: 0 };
+  const table = withoutExcluded(table0);
+  const count = (cells: Cell[]) => cells.filter((v) => typeof v === "number" && v <= 0).length;
+  const y = spec.yAxis.scale === "linear" ? 0 : table.kind === "column" ? table.columns.reduce((n, c) => n + count(c.values), 0) : table.datasets.reduce((n, d) => n + d.values.reduce((k, col) => k + count(col), 0), 0);
+  return { x: table.kind === "xy" && spec.xAxis.scale !== "linear" ? count(table.x) : 0, y };
 }
 
 /** Tick mark length for an axis: its own setting, or the style's default. */
@@ -158,7 +192,7 @@ const dashArray = (d: LineDash | undefined, w: number) => (d === "dashed" ? ` st
 function yAxisWidth(scale: Scale, style: GraphStyle, spec: GraphSpec) {
   const fontSize = spec.fontSize;
   const tickSize = tickFont(spec.yAxis, style, fontSize);
-  const labelW = Math.max(...scale.ticks.map((t) => textWidth(scale.format(t), tickSize)), 0);
+  const labelW = Math.max(...scale.ticks.map((t) => tickLabelWidth(scale.format(t), tickSize)), 0);
   return (style.tickDirection === "out" ? tickLen(spec.yAxis, style) : 0) + style.tickLabelGap + labelW + (spec.yAxis.title ? style.axisTitleGap + fontSize : 0);
 }
 
@@ -287,11 +321,15 @@ function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: G
   } else svg.line(x, plot.y, x, plot.y + plot.h, "#000000", lw);
   const tl = style.tickDirection === "out" ? -tickLen(spec.yAxis, style) : tickLen(spec.yAxis, style);
   let labelW = 0;
+  for (const t of scale.minor ?? []) {
+    const y = plot.y + plot.h * (1 - scale.norm(t));
+    svg.line(x, y, x + tl * 0.55, y, "#000000", lw, ` data-role="minor-tick"`);
+  }
   for (const t of scale.ticks) {
     const y = plot.y + plot.h * (1 - scale.norm(t));
     svg.line(x, y, x + tl, y, "#000000", lw);
     const label = scale.format(t);
-    labelW = Math.max(labelW, textWidth(label, tickSize));
+    labelW = Math.max(labelW, tickLabelWidth(label, tickSize));
     // Labels on either side of a narrow gap are pushed apart so they do not touch.
     let nudge = 0;
     if (b) {
@@ -299,7 +337,7 @@ function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: G
       if (Math.abs(t - b.from) < 1e-9) nudge = push;
       else if (Math.abs(t - b.to) < 1e-9) nudge = -push;
     }
-    svg.text(x - Math.max(0, -tl) - style.tickLabelGap, y + nudge + tickSize * 0.35, label, tickSize, "end");
+    drawTickLabel(svg, x - Math.max(0, -tl) - style.tickLabelGap, y + nudge + tickSize * 0.35, label, tickSize, "end");
   }
   if (spec.yAxis.title) {
     const tx = x - Math.max(0, -tl) - style.tickLabelGap - labelW - style.axisTitleGap;
@@ -341,6 +379,13 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     }
   });
   if (!Number.isFinite(lo)) [lo, hi] = [0, 1];
+  const logY = spec.yAxis.scale !== "linear";
+  if (logY && lo <= 0) {
+    // Zero and negative values cannot be on the axis: start from the smallest value above zero.
+    const above = [...cols.flatMap((c) => c.values), ...stats.map((s) => s.center)].filter((v): v is number => typeof v === "number" && v > 0);
+    lo = above.length ? Math.min(...above) : 1;
+    if (!(hi > 0)) hi = lo;
+  }
   const brackets = spec.showBrackets ? extras.brackets ?? [] : [];
   // Leave room for significance brackets above the data when the Y range is automatic.
   const bracketRows = brackets.length;
@@ -348,7 +393,14 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   if (bracketRows && spec.yAxis.max === null && spec.yAxis.scale === "linear") hi = hi + (hi - Math.min(lo, 0)) * 0.1 * bracketRows;
   // Room for the numbers printed above each group.
   if (spec.valueLabels?.show && spec.yAxis.max === null && spec.yAxis.scale === "linear") hi = hi + (hi - Math.min(lo, 0)) * (spec.valueLabels.angle ? 0.15 : 0.08);
-  const yScale = makeScale(spec.yAxis, lo, hi, spec.yAxis.scale === "linear" && lo >= 0, true);
+  // On a log axis, reserve the share of the axis length that the bracket rows and numbers take up.
+  if (logY && spec.yAxis.max === null) {
+    const rows = bracketRows ? ((bracketRows + 0.8) * fs * 1.35) / spec.plotHeight : 0;
+    const numbers = spec.valueLabels?.show ? (spec.valueLabels.angle ? 0.15 : 0.08) : 0;
+    const share = Math.min(0.6, rows + numbers);
+    if (share > 0) hi *= Math.pow(Math.max(hi / lo, 2), share / (1 - share));
+  }
+  const yScale = makeScale(spec.yAxis, lo, hi, spec.yAxis.scale === "linear" && lo >= 0, true, spec.kind === "bar");
 
   // Horizontal layout.
   const slot = spec.plotWidth / n;
@@ -804,6 +856,10 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
     });
   });
   if (!Number.isFinite(xlo)) [xlo, xhi, ylo, yhi] = [0, 1, 0, 1];
+  // Zero and negative values cannot be on a log axis: start from the smallest value above zero.
+  const smallestAbove0 = (cells: Cell[]) => cells.reduce<number>((m, v) => (typeof v === "number" && v > 0 && v < m ? v : m), Infinity);
+  if (spec.xAxis.scale !== "linear" && xlo <= 0) xlo = smallestAbove0(xs);
+  if (spec.yAxis.scale !== "linear" && ylo <= 0) ylo = smallestAbove0(table.datasets.flatMap((d) => d.values.flat()));
   const xScale = makeScale(spec.xAxis, xlo, xhi, false);
   const yScale = makeScale(spec.yAxis, ylo, yhi, spec.yAxis.scale === "linear" && ylo >= 0, true);
   const left = style.margin + yAxisWidth(yScale, style, spec);
@@ -813,7 +869,7 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   const legendW = multi ? fs * 1.5 + spec.symbolSize + Math.max(...table.datasets.map((d) => textWidth(d.name, tickSize))) : 0;
   const xTickSize = tickFont(spec.xAxis, style, fs);
   const lastTick = xScale.format(xScale.ticks[xScale.ticks.length - 1] ?? 0);
-  const width = left + plot.w + Math.max(style.margin, textWidth(lastTick, xTickSize) / 2 + 2) + legendW;
+  const width = left + plot.w + Math.max(style.margin, tickLabelWidth(lastTick, xTickSize) / 2 + 2) + legendW;
   const xt = spec.xAxis.title || table.xTitle;
   const xTitleH = xt ? style.axisTitleGap + fs : 0;
   const tickOut = style.tickDirection === "out" ? tickLen(spec.xAxis, style) : 0;
@@ -839,11 +895,18 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
     const fit = extras.fits?.find((f) => f.datasetIndex === di);
     if (fit) {
       const pts: string[] = [];
+      let broken = true;
       for (let k = 0; k <= 240; k++) {
         const xv = xScale.value(k / 240);
         const yv = fit.f(xv);
-        if (!Number.isFinite(yv)) continue;
-        pts.push(`${pts.length ? "L" : "M"}${f2(X(xv))},${f2(Y(yv))}`);
+        const py = Y(yv);
+        // Where the curve is at or below zero on a log axis there is nothing to draw; start a new piece after it.
+        if (!Number.isFinite(py)) {
+          broken = true;
+          continue;
+        }
+        pts.push(`${broken ? "M" : "L"}${f2(X(xv))},${f2(py)}`);
+        broken = false;
       }
       if (pts.length) svg.path(pts.join(""), "none", color === "#ffffff" ? "#000000" : color, spec.lineWidth * 1.25, ` clip-path="url(#plotclip)" data-role="fit"`);
     }
@@ -856,14 +919,15 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
       if (showMeans && s.n > 1) {
         const cap = spec.symbolSize * 0.6;
         const yH = Y(s.hi);
-        const yL = Y(s.lo);
+        // An error bar that reaches zero or below runs to the bottom of a log axis.
+        const yL = Number.isFinite(Y(s.lo)) ? Y(s.lo) : plot.y + plot.h + cap + 2;
         if (inside(px, Y(s.center))) {
           svg.line(px, yL, px, yH, "#000000", style.errorBarWidth, ` clip-path="url(#plotclip)"`);
           svg.line(px - cap, yH, px + cap, yH, "#000000", style.errorBarWidth, ` clip-path="url(#plotclip)"`);
           svg.line(px - cap, yL, px + cap, yL, "#000000", style.errorBarWidth, ` clip-path="url(#plotclip)"`);
         }
         minY = Math.min(minY, yH);
-        maxY = Math.max(maxY, yL);
+        maxY = Math.max(maxY, Math.min(yL, plot.y + plot.h));
       }
       for (const v of points) {
         const py = Y(v);
@@ -892,10 +956,11 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   const yb = plot.y + plot.h;
   svg.line(plot.x, yb, plot.x + plot.w, yb, "#000000", style.axisLineWidth);
   const tl = style.tickDirection === "out" ? tickLen(spec.xAxis, style) : -tickLen(spec.xAxis, style);
+  for (const t of xScale.minor ?? []) svg.line(X(t), yb, X(t), yb + tl * 0.55, "#000000", style.axisLineWidth, ` data-role="minor-tick"`);
   for (const t of xScale.ticks) {
     const x = X(t);
     svg.line(x, yb, x, yb + tl, "#000000", style.axisLineWidth);
-    svg.text(x, yb + Math.max(0, tl) + style.tickLabelGap + xTickSize * 0.8, xScale.format(t), xTickSize, "middle");
+    drawTickLabel(svg, x, yb + Math.max(0, tl) + style.tickLabelGap + xTickSize * 0.8, xScale.format(t), xTickSize, "middle");
   }
   if (xt) svg.text(plot.x + plot.w / 2, yb + Math.max(0, tl) + style.tickLabelGap + xTickSize + style.axisTitleGap + fs * 0.8, xt, fs, "middle");
   svg.raw(`</g>`);

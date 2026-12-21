@@ -168,6 +168,22 @@ try {
   await page.mouse.up();
   check((await refY()) > r0 + 5, "dragging a reference line moves it");
 
+  // Log axes.
+  const scaleSel = page.locator("select[aria-label='Y axis scale']");
+  await scaleSel.selectOption("log2");
+  const tickText = async () => (await page.locator('.graph-svg g[data-role="yaxis"] text').allTextContents()).filter((t) => /^-?[\d.]+$/.test(t)).map(Number);
+  const l2 = await tickText();
+  check(l2.length >= 2 && l2.every((v) => Number.isInteger(Math.log2(v))), `log 2 axis labels powers of two (${l2.join(", ")})`);
+  await page.selectOption("select[aria-label='Y tick labels']", "exponent");
+  check((await tickText()).join() === l2.map(Math.log2).join(), "log 2 ticks can be labelled by exponent");
+  await page.screenshot({ path: `${out}/log2-axis.png` });
+  await page.selectOption("select[aria-label='Y tick labels']", "auto");
+  await scaleSel.selectOption("log10");
+  check((await page.locator('.graph-svg [data-role="minor-tick"]').count()) > 0, "log 10 axis has minor ticks");
+  await page.click(".menubar .menu > button:text-is('Format')");
+  await page.click(".menu-list button:has-text('Linear') >> nth=0");
+  check((await scaleSel.inputValue()) === "linear", "the Format menu sets the Y axis scale");
+
   // Text boxes and arrows on the graph.
   await page.click(".draw-tools button:has-text('+ Text')");
   await page.click(".draw-tools button:has-text('+ Arrow')");

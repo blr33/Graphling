@@ -1,5 +1,6 @@
 // The project data model shared by the app, the renderer and saved files.
 // A saved project is this object written as JSON.
+import type { ScaleName, TickFormat } from "./scale";
 
 export type Cell = number | null;
 
@@ -172,7 +173,11 @@ export interface AxisSpec {
   /** null means automatic. */
   min: number | null;
   max: number | null;
-  scale: "linear" | "log10";
+  scale: ScaleName;
+  /** How tick labels are written on a log axis; absent means automatic. */
+  tickFormat?: TickFormat;
+  /** Minor ticks on a log 10 axis; absent means shown. */
+  minorTicks?: boolean;
   /** Distance between major ticks (linear axes); null or absent means automatic. */
   tickInterval?: number | null;
   /** Tick mark length in points; absent means the style's default. */

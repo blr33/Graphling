@@ -3,6 +3,8 @@ export interface Scale {
   max: number;
   log: boolean;
   ticks: number[];
+  /** Short unlabelled ticks between the main ones. */
+  minor?: number[];
   /** Maps a data value to a position between 0 and 1. */
   norm: (v: number) => number;
   /** Inverse of norm. */
@@ -56,26 +58,93 @@ export function linearScale(dataMin: number, dataMax: number, fixedMin: number |
   };
 }
 
-export function logScale(dataMin: number, dataMax: number, fixedMin: number | null, fixedMax: number | null): Scale {
-  const lo = fixedMin && fixedMin > 0 ? fixedMin : Math.pow(10, Math.floor(Math.log10(dataMin > 0 ? dataMin : 1)));
-  const hi = fixedMax && fixedMax > 0 ? fixedMax : Math.pow(10, Math.ceil(Math.log10(dataMax > 0 ? dataMax : 10)));
-  const max = hi > lo ? hi : lo * 10;
-  const l0 = Math.log10(lo);
-  const l1 = Math.log10(max);
-  const ticks: number[] = [];
-  for (let e = Math.ceil(l0 - 1e-9); e <= Math.floor(l1 + 1e-9); e++) ticks.push(Math.pow(10, e));
+/** Axis scales that are logarithmic. "ln" is the natural logarithm. */
+export type LogScaleName = "log10" | "log2" | "ln";
+export type ScaleName = "linear" | LogScaleName;
+
+/** How tick labels on a log axis are written: 100, 10 to the power 2, or just the exponent 2. */
+export type TickFormat = "auto" | "number" | "power" | "exponent";
+
+const LOG_BASES: Record<LogScaleName, { base: number; symbol: string; log: (v: number) => number; plainFrom: number; plainTo: number }> = {
+  // Outside plainFrom..plainTo (exponents), automatic labels switch from plain numbers to powers.
+  log10: { base: 10, symbol: "10", log: Math.log10, plainFrom: -2, plainTo: 4 },
+  log2: { base: 2, symbol: "2", log: Math.log2, plainFrom: -4, plainTo: 10 },
+  ln: { base: Math.E, symbol: "e", log: Math.log, plainFrom: 1, plainTo: 0 },
+};
+
+export interface LogScaleOptions {
+  scale?: LogScaleName;
+  tickFormat?: TickFormat;
+  /** Short unlabelled ticks at 2 to 9 times each power of ten (log 10 only). */
+  minorTicks?: boolean;
+  /** Bars are drawn from the bottom of the axis: keep the smallest one from having no height. */
+  bars?: boolean;
+}
+
+/**
+ * A logarithmic axis. An automatic range runs between whole powers of the base. `dataMin` should
+ * be the smallest value above zero, because zero and negative values have no logarithm.
+ */
+export function logScale(dataMin: number, dataMax: number, fixedMin: number | null, fixedMax: number | null, opts: LogScaleOptions = {}): Scale {
+  const { base, symbol, log, plainFrom, plainTo } = LOG_BASES[opts.scale ?? "log10"];
+  const pow = (e: number) => Math.pow(base, e);
+  const loData = dataMin > 0 && Number.isFinite(dataMin) ? dataMin : 1;
+  const hiData = dataMax > 0 && Number.isFinite(dataMax) ? dataMax : loData * base;
+  let e0 = Math.floor(log(loData) + 1e-9);
+  if (opts.bars && log(loData) - e0 < 0.1) e0 -= 1;
+  const lo = fixedMin && fixedMin > 0 ? fixedMin : pow(e0);
+  const hi = fixedMax && fixedMax > 0 ? fixedMax : pow(Math.ceil(log(hiData) - 1e-9));
+  const max = hi > lo ? hi : lo * base;
+  const l0 = log(lo);
+  const l1 = log(max);
+
+  // One tick per power, or every 2nd, 3rd, 5th... power when the range is wide.
+  const first = Math.ceil(l0 - 1e-9);
+  const last = Math.floor(l1 + 1e-9);
+  const every = [1, 2, 3, 5, 10, 20, 50, 100, 200, 500].find((s) => (last - first) / s <= 10) ?? 1000;
+  const exps: number[] = [];
+  for (let e = Math.ceil(first / every) * every; e <= last; e += every) exps.push(e);
+  let ticks = exps.map(pow);
+  // A typed range can hold fewer than two powers: label values in between so the axis can be read.
+  if (ticks.length < 2) {
+    const between = opts.scale === "log2" || opts.scale === "ln" ? [] : [first - 1, first].flatMap((e) => [1, 2, 5].map((m) => m * pow(e))).filter((v) => v >= lo * (1 - 1e-9) && v <= max * (1 + 1e-9));
+    ticks = between.length >= 2 ? between : linearScale(lo, max, lo, max, false).ticks.filter((v) => v > 0);
+  }
+
+  const minor: number[] = [];
+  if (opts.minorTicks && base === 10 && every === 1) {
+    for (let e = Math.floor(l0); e <= last; e++)
+      for (let m = 2; m <= 9; m++) {
+        const v = m * pow(e);
+        if (v >= lo * (1 - 1e-9) && v <= max * (1 + 1e-9) && !ticks.some((t) => Math.abs(t / v - 1) < 1e-9)) minor.push(v);
+      }
+  }
+
+  const isPower = (v: number) => Math.abs(log(v) - Math.round(log(v))) < 1e-6;
+  const plain = exps.length < 2 || (exps[0] >= plainFrom && exps[exps.length - 1] <= plainTo);
+  const mode = opts.tickFormat && opts.tickFormat !== "auto" ? opts.tickFormat : plain ? "number" : "power";
   return {
     min: lo,
     max,
     log: true,
     ticks,
-    norm: (v) => (Math.log10(v) - l0) / (l1 - l0),
-    value: (t) => Math.pow(10, l0 + t * (l1 - l0)),
+    minor,
+    // Zero and negative values sit infinitely far below the axis.
+    norm: (v) => (v > 0 ? (log(v) - l0) / (l1 - l0) : -Infinity),
+    value: (t) => pow(l0 + t * (l1 - l0)),
     format: (v) => {
-      const e = Math.round(Math.log10(v));
-      return e >= -2 && e <= 4 ? String(Number(v.toPrecision(3))) : `1e${e}`;
+      if (mode === "exponent") return String(Number(log(v).toFixed(2)));
+      if (mode === "power" && isPower(v)) return `${symbol}^${Math.round(log(v))}`;
+      // Whole numbers in full (1024, not 1020); fractions to 4 significant figures.
+      return String(v >= 1000 ? Math.round(v) : Number(v.toPrecision(4)));
     },
   };
+}
+
+/** Splits a tick label such as "10^-3" into its base and exponent; null for a plain label. */
+export function splitPower(label: string): { base: string; exp: string } | null {
+  const m = /^(10|2|e)\^(-?\d+)$/.exec(label);
+  return m ? { base: m[1], exp: m[2] } : null;
 }
 
 /** Where the break sits on a two-segment axis, as fractions of the axis length from the bottom. */

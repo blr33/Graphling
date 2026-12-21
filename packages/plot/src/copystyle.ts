@@ -4,7 +4,7 @@
 
 import type { AxisSpec, DataTable, GraphSpec, SeriesFormat } from "./model";
 
-type AxisStyle = Pick<AxisSpec, "scale" | "tickLength" | "tickLabelSize" | "labelAngle">;
+type AxisStyle = Pick<AxisSpec, "scale" | "tickFormat" | "minorTicks" | "tickLength" | "tickLabelSize" | "labelAngle">;
 
 export interface CopiedStyle {
   from: string;
@@ -16,7 +16,7 @@ export interface CopiedStyle {
 }
 
 const seriesIds = (t: DataTable | undefined) => (!t ? [] : t.kind === "column" ? t.columns.map((c) => c.id) : t.datasets.map((d) => d.id));
-const axisStyle = (a: AxisSpec): AxisStyle => ({ scale: a.scale, tickLength: a.tickLength, tickLabelSize: a.tickLabelSize, labelAngle: a.labelAngle });
+const axisStyle = (a: AxisSpec): AxisStyle => ({ scale: a.scale, tickFormat: a.tickFormat, minorTicks: a.minorTicks, tickLength: a.tickLength, tickLabelSize: a.tickLabelSize, labelAngle: a.labelAngle });
 const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 export function copyStyle(g: GraphSpec, table: DataTable | undefined): CopiedStyle {
