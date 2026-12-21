@@ -99,3 +99,16 @@ describe("printed size", () => {
     expect(Buffer.from(out).subarray(-12).equals(Buffer.from(png).subarray(-12))).toBe(true);
   });
 });
+
+describe("annotations on resized graphs", () => {
+  it("a box with text keeps its size and stays centred on its data", () => {
+    const g = graph();
+    const p0 = renderGraph(g, table).layout.plot;
+    const at = (p: typeof p0, t: number) => p.x + p.w * t;
+    g.annotations = [{ id: "s", kind: "shape", shape: "rect", text: "EC50", x: at(p0, 0.5) - 10, y: p0.y + 10, x2: at(p0, 0.5) + 10, y2: p0.y + 22, color: "#000000" }];
+    const big = resizeGraph(g, table, {}, { plotWidth: 220 });
+    const a = big.annotations![0];
+    expect(a.x2! - a.x).toBeCloseTo(20);
+    expect((a.x + a.x2!) / 2).toBeCloseTo(at(renderGraph(big, table).layout.plot, 0.5));
+  });
+});

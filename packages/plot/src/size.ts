@@ -5,6 +5,7 @@
 import type { Annotation, DataTable, GraphSpec, LayoutPage } from "./model";
 import { itemBounds, type PlacedSource } from "./page";
 import { renderGraph, type Rect, type RenderExtras } from "./render";
+import { shapeBox } from "./shapes";
 import { STYLES, type StyleName } from "./style";
 import { ptToMm } from "./units";
 
@@ -41,12 +42,20 @@ export function resizeGraph(spec: GraphSpec, table: DataTable, extras: RenderExt
   return { ...next, annotations: spec.annotations.map((a) => moveWithPlot(a, before.plot, after.plot)) };
 }
 
-/** Inside the plot a position keeps its share of the axis; outside, it keeps its distance to the nearest edge. */
+/** Moves an annotation with the plot. A shape holding text keeps its size, so the text still fits.
+ * Inside the plot a position keeps its share of the axis; outside, it keeps its distance to the nearest edge. */
 function moveWithPlot(a: Annotation, p0: Rect, p1: Rect): Annotation {
   const along = (v: number, s0: number, l0: number, s1: number, l1: number) => (v < s0 ? s1 + (v - s0) : v > s0 + l0 ? s1 + l1 + (v - s0 - l0) : s1 + ((v - s0) / l0) * l1);
   const X = (x: number) => along(x, p0.x, p0.w, p1.x, p1.w);
   const Y = (y: number) => along(y, p0.y, p0.h, p1.y, p1.h);
-  return { ...a, x: X(a.x), y: Y(a.y), ...(a.x2 !== undefined ? { x2: X(a.x2) } : {}), ...(a.y2 !== undefined ? { y2: Y(a.y2) } : {}) };
+  const tip = { ...(a.tipX !== undefined ? { tipX: X(a.tipX) } : {}), ...(a.tipY !== undefined ? { tipY: Y(a.tipY) } : {}) };
+  if (a.kind === "shape" && a.text) {
+    const b = shapeBox(a);
+    const dx = X(b.x + b.w / 2) - (b.x + b.w / 2);
+    const dy = Y(b.y + b.h / 2) - (b.y + b.h / 2);
+    return { ...a, x: b.x + dx, y: b.y + dy, x2: b.x + b.w + dx, y2: b.y + b.h + dy, ...tip };
+  }
+  return { ...a, ...tip, x: X(a.x), y: Y(a.y), ...(a.x2 !== undefined ? { x2: X(a.x2) } : {}), ...(a.y2 !== undefined ? { y2: Y(a.y2) } : {}) };
 }
 
 export interface Measured {

@@ -1,3 +1,4 @@
+import type { jsPDF } from "jspdf";
 import { setPngDpi } from "@graphling/plot";
 import { saveFile } from "./fileio";
 
@@ -34,6 +35,58 @@ export async function exportPng(svg: string, name: string, dpi = 300) {
   return saveFile(`${safe(name)}.png`, await svgToPng(svg, dpi), "png", "PNG image");
 }
 
+/** Characters beyond Latin-1 that the built-in PDF fonts can still show. */
+const PDF_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+const FONT_FILES = import.meta.glob<string>("./fonts/*.ttf", { query: "?url", import: "default" });
+const builtIn = (c: string) => c <= "ÿ" || PDF_EXTRA.includes(c);
+
+/** Embeds a font from ./fonts and returns a test for whether it has a character. */
+async function embedFont(doc: jsPDF, family: "Liberation Sans" | "DejaVu Sans", bold: boolean): Promise<(c: string) => boolean> {
+  const file = `${family.replace(" ", "")}${bold ? "-Bold" : family === "Liberation Sans" ? "-Regular" : ""}.ttf`;
+  const bytes = new Uint8Array(await (await fetch(await FONT_FILES[`./fonts/${file}`]())).arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  const style = bold ? "bold" : "normal";
+  doc.addFileToVFS(file, btoa(binary));
+  doc.addFont(file, family, style);
+  const font = doc.setFont(family, style).getFont() as unknown as { metadata: { characterToGlyph: (code: number) => number } };
+  return (c) => font.metadata.characterToGlyph(c.codePointAt(0)!) > 0;
+}
+
+/**
+ * PDF's built-in Helvetica has no Greek letters, ≥, superscript minus and so on, and would print other
+ * characters in their place. Text that needs them is set in Liberation Sans, which has the same letter widths
+ * as Arial and Helvetica, embedded in the file and still editable. The few characters it lacks come from DejaVu Sans.
+ */
+async function embedSymbols(el: Element, doc: jsPDF) {
+  const needs = [...el.querySelectorAll("text")].filter((t) => [...(t.textContent ?? "")].some((c) => !builtIn(c)));
+  for (const bold of [false, true]) {
+    const these = needs.filter((t) => Number(t.getAttribute("font-weight") ?? 400) >= 600 === bold);
+    if (!these.length) continue;
+    const has = await embedFont(doc, "Liberation Sans", bold);
+    const rare = these.filter((t) => [...(t.textContent ?? "")].some((c) => !has(c)));
+    if (rare.length) await embedFont(doc, "DejaVu Sans", bold);
+    for (const t of these) {
+      t.setAttribute("font-family", "Liberation Sans");
+      if (!rare.includes(t)) continue;
+      const runs: { rare: boolean; text: string }[] = [];
+      for (const c of t.textContent ?? "") {
+        const last = runs[runs.length - 1];
+        if (last && last.rare === !has(c)) last.text += c;
+        else runs.push({ rare: !has(c), text: c });
+      }
+      t.replaceChildren(
+        ...runs.map((r) => {
+          const span = t.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "tspan");
+          span.setAttribute("font-family", r.rare ? "DejaVu Sans" : "Liberation Sans");
+          span.textContent = r.text;
+          return span;
+        }),
+      );
+    }
+  }
+}
+
 /** Converts the graph to a one-page vector PDF the size of the graph. */
 export async function svgToPdf(svg: string): Promise<Uint8Array> {
   const [{ jsPDF }, { svg2pdf }] = await Promise.all([import("jspdf"), import("svg2pdf.js")]);
@@ -42,6 +95,7 @@ export async function svgToPdf(svg: string): Promise<Uint8Array> {
   const h = m ? parseFloat(m[2]) : 300;
   const el = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
   const doc = new jsPDF({ orientation: w > h ? "landscape" : "portrait", unit: "pt", format: [w, h] });
+  await embedSymbols(el, doc);
   await svg2pdf(el as unknown as Element, doc, { x: 0, y: 0, width: w, height: h });
   return new Uint8Array(doc.output("arraybuffer"));
 }

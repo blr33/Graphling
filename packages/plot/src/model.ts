@@ -201,15 +201,30 @@ export interface AxisGap {
   lowerPercent: number;
 }
 
-/** A free text box, arrow or line placed on a graph or a layout page, in points. */
+export type ShapeKind =
+  | "rect" | "round" | "ellipse" | "triangle" | "diamond"
+  | "blockRight" | "blockLeft" | "blockUp" | "blockDown" | "blockBoth"
+  | "callout" | "calloutRound" | "calloutOval"
+  | "bracket";
+
+/** A free text box, arrow, line or shape placed on a graph or a layout page, in points. */
 export interface Annotation {
   id: string;
-  kind: "text" | "arrow" | "line";
+  kind: "text" | "arrow" | "line" | "shape";
+  /** Outline to draw when kind is "shape". */
+  shape?: ShapeKind;
   x: number;
   y: number;
-  /** End point for arrows and lines. */
+  /** End point for arrows and lines; the opposite corner for shapes. */
   x2?: number;
   y2?: number;
+  /** Arrows: a head on both ends. */
+  bothEnds?: boolean;
+  /** Callouts: where the tail points. */
+  tipX?: number;
+  tipY?: number;
+  /** Shapes: the inside colour. Absent: no fill. */
+  fillColor?: string;
   text?: string;
   fontSize?: number;
   bold?: boolean;

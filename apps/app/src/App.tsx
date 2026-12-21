@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   buildExample,
   convertTable,
@@ -47,6 +47,9 @@ import { FormatPanel } from "./components/FormatPanel";
 import { GraphView, baseScale } from "./components/GraphView";
 import { LayoutView, PAGE_SCALE, arrange } from "./components/LayoutView";
 import { AiSettingsDialog, DropBox, SourceView, readDataFiles } from "./components/Files";
+import { Icon, type IconName } from "./components/Icons";
+import { IconMenu } from "./components/IconMenu";
+import { insertOnCanvas } from "./components/InsertTools";
 import { ImportDialog } from "./components/ImportDialog";
 import { loadAi, type AiSettings } from "./ai";
 import { addVersion, updateVersion } from "./importer";
@@ -108,7 +111,7 @@ export function App() {
   const [zooms, setZooms] = useState({ graph: 1, layout: 1 });
   const zoomView = sel?.type === "layout" ? "layout" : "graph";
   const zoom = zooms[zoomView];
-  const setZoom = (z: number | ((old: number) => number)) => setZooms((all) => ({ ...all, [zoomView]: typeof z === "number" ? z : z(all[zoomView]) }));
+  const setZoom = (z: number) => setZooms((all) => ({ ...all, [zoomView]: z }));
   // Graph type gallery: change the current graph's type, or pick a type for a new graph of a table.
   const [gallery, setGallery] = useState<{ mode: "change" } | { mode: "new"; tableId: string } | null>(null);
   // Conversion prompt: a graph type was picked that needs the other kind of table.
@@ -310,7 +313,12 @@ export function App() {
 
   // Screen size relative to paper: a screen pixel is 1/96 inch and a point is 1/72 inch.
   const viewScale = (currentGraph ? baseScale(currentGraph) : PAGE_SCALE) / (96 / 72);
-  const actualSize = () => setZoom(1 / viewScale);
+  const zoomLevel = zoom * viewScale;
+  const setLevel = (level: number) => setZoom(Math.min(6, Math.max(0.25, level)) / viewScale);
+  const actualSize = () => setLevel(1);
+  // Steps land on round numbers: 100%, 125%, 150%…
+  const zoomIn = () => setLevel(Math.floor(zoomLevel * 4 + 1.01) / 4);
+  const zoomOut = () => setLevel(Math.ceil(zoomLevel * 4 - 1.01) / 4);
 
   /** Resizes a graph everywhere it appears. Its text, lines and symbols keep their size. */
   const resize = (id: string) => (size: GraphSize, key?: string) =>
@@ -657,6 +665,17 @@ export function App() {
     <li key={s.id} className={`${sel?.id === s.id ? "on" : ""} ${currentTable && familyOf(s) === currentTable.id ? "family" : ""} ${child ? "child" : ""}`} onClick={() => setSel(s)} title={currentTable && familyOf(s) === currentTable.id ? `Linked to ${currentTable.name}` : undefined}>
       <span className="nav-icon">{icon}</span>
       <input className="nav-name" value={name} onChange={(e) => rename(s, e.target.value)} onFocus={() => setSel(s)} aria-label="Name" />
+      {s.type === "table" && (
+        <IconMenu
+          label={`Add to ${name}`}
+          plain
+          icon={<Icon name="plus" />}
+          items={[
+            { label: "New graph…", icon: <Icon name="graph" />, run: () => setGallery({ mode: "new", tableId: s.id }) },
+            { label: "New analysis…", icon: <Icon name="analysis" />, run: () => setAnalyzeFor(s.id) },
+          ]}
+        />
+      )}
       <button className="icon" title="Delete" onClick={(e) => (e.stopPropagation(), remove(s))}>×</button>
     </li>
   );
@@ -664,7 +683,6 @@ export function App() {
   const analysis = sel?.type === "analysis" ? project.analyses.find((a) => a.id === sel.id) : undefined;
 
   const hasArt = !!(currentGraph || currentLayout);
-  const insertOnCanvas = (k: "text" | "arrow" | "line") => document.querySelector<HTMLElement>(`[data-insert="${k}"]`)?.click();
   const menus: Menu[] = [
     {
       label: "File",
@@ -703,8 +721,8 @@ export function App() {
     {
       label: "View",
       items: [
-        { label: "Zoom in", run: () => setZoom((z) => Math.min(3, z + 0.25)) },
-        { label: "Zoom out", run: () => setZoom((z) => Math.max(0.5, z - 0.25)) },
+        { label: "Zoom in", run: zoomIn },
+        { label: "Zoom out", run: zoomOut },
         { label: "Actual size (as printed)", run: actualSize },
         "sep",
         { label: "Sidebar grouped by family", run: () => setNavMode("family"), checked: navMode === "family" },
@@ -727,6 +745,9 @@ export function App() {
         { label: "Text box", run: () => insertOnCanvas("text"), disabled: !hasArt },
         { label: "Arrow", run: () => insertOnCanvas("arrow"), disabled: !hasArt },
         { label: "Line", run: () => insertOnCanvas("line"), disabled: !hasArt },
+        { label: "Rectangle", run: () => insertOnCanvas("rect"), disabled: !hasArt },
+        { label: "Ellipse", run: () => insertOnCanvas("ellipse"), disabled: !hasArt },
+        { label: "Callout", run: () => insertOnCanvas("calloutRound"), disabled: !hasArt },
         { label: "Graph title", run: () => currentGraph && updateGraph(currentGraph.id)((g) => ({ ...g, title: g.title || g.name })), disabled: !currentGraph },
       ],
     },
@@ -786,6 +807,47 @@ export function App() {
     },
   ];
 
+  const zoomMenu = (
+    <IconMenu
+      label="Zoom"
+      className="zoom"
+      icon={<Icon name="zoom" />}
+      text={`${Math.round(zoomLevel * 100)}%`}
+      items={[
+        { label: "Zoom in", icon: <Icon name="plus" />, stay: true, disabled: zoomLevel >= 5.99, run: zoomIn },
+        { label: "Zoom out", icon: <Icon name="minus" />, stay: true, disabled: zoomLevel <= 0.26, run: zoomOut },
+        "sep",
+        ...[0.5, 0.75, 1, 1.5, 2, 3].map((z) => ({ label: z === 1 ? "100% (actual size)" : `${z * 100}%`, checked: Math.abs(zoomLevel - z) < 0.005, hint: z === 1 ? "As large as it prints, on a standard 96 dpi screen. Zoom never changes the printed size." : undefined, run: () => setLevel(z) })),
+      ]}
+    />
+  );
+
+  /** A sidebar heading with its small icon buttons at the right. */
+  const navHead = (title: string, tools: ReactNode) => (
+    <div className="nav-head">
+      <h4>{title}</h4>
+      {tools}
+    </div>
+  );
+  const addButton = (label: string, run: () => void, disabled = false) => (
+    <button className="tool-btn" title={label} aria-label={label} onClick={run} disabled={disabled}>
+      <Icon name="plus" />
+    </button>
+  );
+  const navModeMenu = (
+    <IconMenu
+      label="Group the list"
+      className="nav-mode"
+      icon={<Icon name={navMode === "family" ? "tree" : "list"} />}
+      items={(
+        [
+          ["family", "By family", "tree", "Each data table with the analyses and graphs made from it"],
+          ["type", "By type", "list", "Tables, analyses, graphs and layouts in separate lists, as in Prism"],
+        ] as ["family" | "type", string, IconName, string][]
+      ).map(([mode, label, icon, hint]) => ({ label, hint, icon: <Icon name={icon} />, checked: navMode === mode, run: () => setNavMode(mode) }))}
+    />
+  );
+
   // On a Mac desktop build the menus live in the system menu bar; elsewhere, in the window.
   const nativeMenu = useNativeMenu(menus);
 
@@ -813,8 +875,8 @@ export function App() {
             <span className="sep" />
           </>
         )}
-        <button className="icon-btn" onClick={undo} disabled={!canUndo} title={`Undo (${keys("Mod+Z")})`} aria-label="Undo">↶</button>
-        <button className="icon-btn" onClick={redo} disabled={!canRedo} title={`Redo (${keys("Mod+Shift+Z")})`} aria-label="Redo">↷</button>
+        <button className="icon-btn" onClick={undo} disabled={!canUndo} title={`Undo (${keys("Mod+Z")})`} aria-label="Undo"><Icon name="undo" /></button>
+        <button className="icon-btn" onClick={redo} disabled={!canRedo} title={`Redo (${keys("Mod+Shift+Z")})`} aria-label="Redo"><Icon name="redo" /></button>
         <span className="sep" />
         <button className="primary-outline" onClick={doCopy} disabled={!currentGraph && !currentLayout} title={`Copy (${keys("Mod+C")}) and paste into Illustrator as editable vectors. Export is in the File menu.`}>{currentLayout ? (layoutSel.length ? "Copy selection" : "Copy layout") : "Copy graph"}</button>
         <span className="spacer" />
@@ -846,51 +908,38 @@ export function App() {
               </Fragment>
             ))}
           </ul>
-          <div className="nav-mode" role="group" aria-label="Group the list">
-            <button className={navMode === "family" ? "on" : ""} onClick={() => setNavMode("family")} title="Each data table with the analyses and graphs made from it">By family</button>
-            <button className={navMode === "type" ? "on" : ""} onClick={() => setNavMode("type")} title="Tables, analyses, graphs and layouts in separate lists, as in Prism">By type</button>
-          </div>
           {navMode === "family" ? (
             <>
-              <h4>Data and its graphs</h4>
+              {navHead("Data and its graphs", <>{navModeMenu}{addButton("New data table", () => setStart("table"))}</>)}
               <ul className="families">
                 {project.tables.map((t) => (
                   <Fragment key={t.id}>
                     {navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥")}
                     {project.analyses.filter((a) => a.tableId === t.id).map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ", true))}
                     {project.graphs.filter((g) => g.tableId === t.id).map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫", true))}
-                    <li className="empty child add-row">
-                      <button className="link" onClick={() => setGallery({ mode: "new", tableId: t.id })}>+ Graph</button>
-                      <button className="link" onClick={() => setAnalyzeFor(t.id)}>+ Analysis</button>
-                    </li>
                   </Fragment>
                 ))}
-                <li className="empty"><button className="link" onClick={() => setStart("table")}>+ New data table</button></li>
               </ul>
             </>
           ) : (
             <>
-              <h4>Data tables</h4>
+              {navHead("Data tables", <>{navModeMenu}{addButton("New data table", () => setStart("table"))}</>)}
               <ul>
                 {project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥"))}
-                <li className="empty"><button className="link" onClick={() => setStart("table")}>+ New data table</button></li>
               </ul>
-              <h4>Analysis</h4>
+              {navHead("Analysis", addButton("New analysis", () => currentTable && setAnalyzeFor(currentTable.id), !currentTable))}
               <ul>
                 {project.analyses.map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ"))}
-                <li className="empty"><button className="link" onClick={() => currentTable && setAnalyzeFor(currentTable.id)} disabled={!currentTable}>+ New analysis</button></li>
               </ul>
-              <h4>Graphs</h4>
+              {navHead("Graphs", addButton("New graph", () => currentTable && setGallery({ mode: "new", tableId: currentTable.id }), !currentTable))}
               <ul>
                 {project.graphs.map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫"))}
-                <li className="empty"><button className="link" onClick={() => currentTable && setGallery({ mode: "new", tableId: currentTable.id })} disabled={!currentTable}>+ New graph</button></li>
               </ul>
             </>
           )}
-          <h4>Layouts</h4>
+          {navHead("Layouts", addButton("New layout", newLayoutPage, !project.graphs.length))}
           <ul>
             {(project.layouts ?? []).map((l) => navItem({ type: "layout", id: l.id }, l.name, "▦"))}
-            <li className="empty"><button className="link" onClick={newLayoutPage} disabled={!project.graphs.length}>+ New layout</button></li>
           </ul>
         </nav>
 
@@ -952,11 +1001,7 @@ export function App() {
             <>
               <div className="main-head">
                 <h2>{currentGraph.name}</h2>
-                <span className="zoom">
-                  <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>−</button>
-                  <button className="level" onClick={actualSize} title="How large the drawing looks on screen; it never changes the printed size. Click for actual size (100% on a standard 96 dpi screen).">{Math.round(zoom * viewScale * 100)}%</button>
-                  <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>+</button>
-                </span>
+                {zoomMenu}
               </div>
               <GraphView spec={currentGraph} table={currentTable} brackets={extras.brackets} fits={extras.fits} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} zoom={zoom} />
             </>
@@ -974,11 +1019,7 @@ export function App() {
             <>
               <div className="main-head">
                 <h2>{currentLayout.name}</h2>
-                <span className="zoom">
-                  <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>−</button>
-                  <button className="level" onClick={actualSize} title="How large the drawing looks on screen; it never changes the printed size. Click for actual size (100% on a standard 96 dpi screen).">{Math.round(zoom * viewScale * 100)}%</button>
-                  <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>+</button>
-                </span>
+                {zoomMenu}
               </div>
               <LayoutView
                 page={currentLayout}
@@ -988,7 +1029,6 @@ export function App() {
                 selected={layoutSel}
                 setSelected={setLayoutSel}
                 onOpenGraph={(id) => setSel({ type: "graph", id })}
-                onCopy={doCopy}
                 onResizeGraph={(id, size, key) => resize(id)(size, key)}
                 onRestoreText={restoreText}
                 onPanelLetters={(letters) => update((p) => ({ ...p, graphs: p.graphs.map((g) => (letters.has(g.id) ? { ...g, panelLabel: letters.get(g.id) } : g)) }))}

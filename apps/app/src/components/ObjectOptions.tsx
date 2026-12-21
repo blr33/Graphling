@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, hiddenByLog, suggestGap, uid, type AxisGap, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type ScaleName, type SeriesFormat, type TickFormat } from "@graphling/plot";
+import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, hiddenByLog, isCallout, isOpenShape, suggestGap, uid, type AxisGap, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type ScaleName, type SeriesFormat, type TickFormat } from "@graphling/plot";
 import { NumField } from "./FormatPanel";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
@@ -241,8 +241,27 @@ function refDefault(spec: GraphSpec, axis: "x" | "y") {
 
 export function AnnotationOptions(props: { a: Annotation; onChange: (patch: Partial<Annotation>, coalesce?: string) => void; onDelete: () => void }) {
   const { a, onChange } = props;
+  const open = isOpenShape(a.shape);
   return (
     <>
+      {a.kind === "shape" && !open && (
+        <>
+          <label className="field wide">
+            <span>Text inside</span>
+            <textarea rows={2} value={a.text ?? ""} onChange={(e) => onChange({ text: e.target.value }, `${a.id}-text`)} />
+          </label>
+          <div className="pair">
+            <NumField label="Text size (pt)" value={a.fontSize ?? 7} onChange={(v) => v && onChange({ fontSize: Math.max(4, Math.min(72, v)) })} placeholder="" />
+            <label className="field narrow">
+              <span>Fill</span>
+              <input type="color" value={a.fillColor ?? "#ffffff"} onChange={(e) => onChange({ fillColor: e.target.value }, `${a.id}-fill`)} />
+            </label>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={!a.fillColor} onChange={(e) => onChange({ fillColor: e.target.checked ? undefined : "#ffffff" })} /> No fill
+          </label>
+        </>
+      )}
       {a.kind === "text" ? (
         <>
           <label className="field wide">
@@ -262,10 +281,16 @@ export function AnnotationOptions(props: { a: Annotation; onChange: (patch: Part
         </>
       ) : (
         <>
-          <div className="seg small" role="group" aria-label="Kind">
-            <button className={a.kind === "arrow" ? "on" : ""} onClick={() => onChange({ kind: "arrow" })}>Arrow</button>
-            <button className={a.kind === "line" ? "on" : ""} onClick={() => onChange({ kind: "line" })}>Line</button>
-          </div>
+          {a.kind !== "shape" && (
+            <label className="field wide">
+              <span>Ends</span>
+              <select value={a.kind === "line" ? "none" : a.bothEnds ? "both" : "end"} onChange={(e) => onChange({ kind: e.target.value === "none" ? "line" : "arrow", bothEnds: e.target.value === "both" || undefined })}>
+                <option value="none">Plain line</option>
+                <option value="end">Arrowhead at one end</option>
+                <option value="both">Arrowheads at both ends</option>
+              </select>
+            </label>
+          )}
           <div className="pair">
             <label className="field">
               <span>Style</span>
@@ -279,7 +304,7 @@ export function AnnotationOptions(props: { a: Annotation; onChange: (patch: Part
               <input type="color" value={a.color} onChange={(e) => onChange({ color: e.target.value }, `${a.id}-color`)} />
             </label>
           </div>
-          <p className="note">Drag either end to aim it. Hold Shift to keep it straight or at 45°.</p>
+          <p className="note">{a.kind === "shape" ? `Drag a corner to resize it. Hold Shift for equal sides.${isCallout(a.shape) ? " Drag the point of the tail to aim it." : ""}` : "Drag either end to aim it. Hold Shift to keep it straight or at 45°."}</p>
         </>
       )}
       <button className="danger-link link" onClick={props.onDelete}>Delete</button>

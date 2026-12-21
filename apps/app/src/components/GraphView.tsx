@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { journalIssues, presetName, ptToMm, PT_PER_MM as MM, renderGraph, resizeGraph, seriesColor, uid, type Annotation, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
-import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
+import { AnnotationHandles, annotationTitle, makeAnnotation, moveAnnotation, type InsertKind } from "./AnnotationHandles";
 import { round1, startDrag } from "./drag";
 import { NumField } from "./FormatPanel";
+import { InsertTools } from "./InsertTools";
 import { SizeLine } from "./SizeLine";
 import { AnnotationOptions, AxisOptions, GroupOptions, Popover, SeparatorOptions, TitleOptions } from "./ObjectOptions";
 
@@ -90,11 +91,18 @@ export function GraphView(p: Props) {
   };
   const openAxis = (axis: "x" | "y") => (e: React.MouseEvent) => (e.stopPropagation(), setPop({ kind: "axis", axis, at: { x: e.clientX, y: e.clientY } }));
 
-  const addAnnotation = (kind: Annotation["kind"]) => {
-    const a = makeAnnotation(kind, uid("a"), { x: plot.x + plot.w / 2, y: plot.y + plot.h * 0.15 + (anns.length % 6) * spec.fontSize * 1.8 }, spec.fontSize);
+  const addAnnotation = (kind: InsertKind, text?: string) => {
+    const a = makeAnnotation(kind, uid("a"), { x: plot.x + plot.w / 2, y: plot.y + plot.h * 0.15 + (anns.length % 6) * spec.fontSize * 1.8 }, spec.fontSize, text);
     setAnns((list) => [...list, a]);
     setSelAnn([a.id]);
     p.setSelected([]);
+  };
+
+  /** Adds a character to the selected text, or as a new text box when no text is selected. */
+  const addSymbol = (ch: string) => {
+    const target = selAnn.length === 1 ? anns.find((a) => a.id === selAnn[0] && a.text) : undefined;
+    if (target) setAnns((list) => list.map((a) => (a.id === target.id ? { ...a, text: (a.text ?? "") + ch } : a)));
+    else addAnnotation("text", ch);
   };
 
   /** Data value at a position along an axis, rounded to 3 significant figures. */
@@ -197,11 +205,8 @@ export function GraphView(p: Props) {
 
   return (
     <div className="graph-stage" onClick={(e) => e.target === e.currentTarget && (p.setSelected([]), setSelAnn([]))}>
-      <div className="draw-tools" role="toolbar" aria-label="Add to graph">
-        <button data-insert="text" onClick={() => addAnnotation("text")} title="Add a text box you can drag anywhere">+ Text</button>
-        <button data-insert="arrow" onClick={() => addAnnotation("arrow")} title="Add an arrow; drag its ends to aim it">+ Arrow</button>
-        <button data-insert="line" onClick={() => addAnnotation("line")} title="Add a line; drag its ends to place it">+ Line</button>
-        {!spec.title && <button onClick={() => p.update((g) => ({ ...g, title: g.name }))} title="Add a title you can drag">+ Title</button>}
+      <div className="icon-bar draw-tools" role="toolbar" aria-label="Add to graph">
+        <InsertTools onInsert={(kind) => addAnnotation(kind)} onSymbol={addSymbol} onTitle={spec.title ? null : () => p.update((g) => ({ ...g, title: g.name }))} />
       </div>
       <div
         ref={wrap}
@@ -290,7 +295,7 @@ export function GraphView(p: Props) {
               p.setSelected([]);
               setSelAnn((cur) => (add ? (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]) : [id]));
             }}
-            onMove={(ids, dx, dy) => setAnns((list) => list.map((a) => (ids.includes(a.id) ? { ...a, x: round1(a.x + dx), y: round1(a.y + dy), ...(a.x2 !== undefined ? { x2: round1(a.x2 + dx), y2: round1((a.y2 ?? a.y) + dy) } : {}) } : a)), "ann-move")}
+            onMove={(ids, dx, dy) => setAnns((list) => list.map((a) => (ids.includes(a.id) ? moveAnnotation(a, dx, dy) : a)), "ann-move")}
             onChange={(id, patch, c) => setAnns((list) => list.map((a) => (a.id === id ? { ...a, ...patch } : a)), c)}
             onOpen={(id, at) => setPop({ kind: "ann", id, at })}
           />
@@ -310,7 +315,7 @@ export function GraphView(p: Props) {
       {pop && (
         <Popover
           at={pop.at}
-          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : pop.kind === "separator" ? "Control separator" : pop.kind === "width" ? (spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width") : anns.find((a) => a.id === pop.id)?.kind === "text" ? "Text box" : "Arrow or line"}
+          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : pop.kind === "separator" ? "Control separator" : pop.kind === "width" ? (spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width") : annotationTitle(anns.find((a) => a.id === pop.id))}
           onClose={() => setPop(null)}
         >
           {pop.kind === "axis" && <AxisOptions spec={spec} table={table} axis={pop.axis} update={p.update} />}

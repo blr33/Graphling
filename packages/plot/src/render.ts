@@ -2,6 +2,7 @@ import { describe } from "@graphling/stats";
 import { withoutExcluded } from "./exclusions";
 import { DEFAULT_HEATMAP, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
 import { brokenScale, linearScale, logScale, splitPower, type Scale, type ScaleBreak } from "./scale";
+import { isCallout, isOpenShape, shapeBox, shapePath } from "./shapes";
 import { PALETTES, mapColor, palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
 
 export interface Bracket {
@@ -225,6 +226,13 @@ export function annotationBounds(a: Annotation): Rect {
     const w = Math.max(size, ...lines.map((l) => textWidth(l, size) * (a.bold ? 1.08 : 1)));
     return { x: a.x, y: a.y - size * 0.85, w, h: size * 1.2 * lines.length };
   }
+  if (a.kind === "shape") {
+    const b = shapeBox(a);
+    if (!isCallout(a.shape)) return b;
+    const x = Math.min(b.x, a.tipX ?? b.x);
+    const y = Math.min(b.y, a.tipY ?? b.y);
+    return { x, y, w: Math.max(b.x + b.w, a.tipX ?? b.x) - x, h: Math.max(b.y + b.h, a.tipY ?? b.y) - y };
+  }
   const x2 = a.x2 ?? a.x + 30;
   const y2 = a.y2 ?? a.y;
   const pad = 3;
@@ -242,6 +250,20 @@ export function annotationSvg(a: Annotation, fontFamily: string): string {
       .join("");
   }
   const w = a.width ?? 0.75;
+  if (a.kind === "shape") {
+    const tag = ` data-role="annotation" data-ann="${esc(a.id)}"`;
+    const open = isOpenShape(a.shape);
+    let out = `<path d="${shapePath(a)}" fill="${open ? "none" : esc(a.fillColor ?? "none")}" stroke="${esc(color)}" stroke-width="${f2(w)}" stroke-linejoin="${open ? "miter" : "round"}"${dashArray(a.dash, w)}${tag}/>`;
+    if (a.text && !open) {
+      const size = a.fontSize ?? 7;
+      const lines = a.text.split("\n");
+      const b = shapeBox(a);
+      // Centred in the box; 0.35 em puts the middle of a line of text on the centre.
+      const y0 = b.y + b.h / 2 - ((lines.length - 1) * size * 1.2) / 2 + size * 0.35;
+      out += lines.map((l, i) => `<text x="${f2(b.x + b.w / 2)}" y="${f2(y0 + i * size * 1.2)}" text-anchor="middle" font-family="${esc(fontFamily)}" font-weight="${a.bold ? 700 : 400}" font-size="${f2(size)}" fill="${esc(color)}"${tag}>${esc(l)}</text>`).join("");
+    }
+    return out;
+  }
   const x2 = a.x2 ?? a.x + 30;
   const y2 = a.y2 ?? a.y;
   const ang = Math.atan2(y2 - a.y, x2 - a.x);
@@ -249,15 +271,20 @@ export function annotationSvg(a: Annotation, fontFamily: string): string {
   // Stop the shaft at the base of the head so the tip stays sharp.
   const ex = x2 - Math.cos(ang) * head * 0.8;
   const ey = y2 - Math.sin(ang) * head * 0.8;
-  let out = `<line x1="${f2(a.x)}" y1="${f2(a.y)}" x2="${f2(ex)}" y2="${f2(ey)}" stroke="${esc(color)}" stroke-width="${f2(w)}"${dashArray(a.dash, w)} data-role="annotation" data-ann="${esc(a.id)}"/>`;
-  if (head) {
+  const both = head > 0 && a.bothEnds;
+  const sx = both ? a.x + Math.cos(ang) * head * 0.8 : a.x;
+  const sy = both ? a.y + Math.sin(ang) * head * 0.8 : a.y;
+  let out = `<line x1="${f2(sx)}" y1="${f2(sy)}" x2="${f2(ex)}" y2="${f2(ey)}" stroke="${esc(color)}" stroke-width="${f2(w)}"${dashArray(a.dash, w)} data-role="annotation" data-ann="${esc(a.id)}"/>`;
+  const headAt = (x: number, y: number, dir: number) => {
     const s = head * 0.45;
-    const bx = x2 - Math.cos(ang) * head;
-    const by = y2 - Math.sin(ang) * head;
-    const p1 = [bx + Math.sin(ang) * s, by - Math.cos(ang) * s];
-    const p2 = [bx - Math.sin(ang) * s, by + Math.cos(ang) * s];
-    out += `<path d="M${f2(x2)},${f2(y2)}L${f2(p1[0])},${f2(p1[1])}L${f2(p2[0])},${f2(p2[1])}Z" fill="${esc(color)}" stroke="none" data-role="annotation" data-ann="${esc(a.id)}"/>`;
-  }
+    const bx = x - Math.cos(dir) * head;
+    const by = y - Math.sin(dir) * head;
+    const p1 = [bx + Math.sin(dir) * s, by - Math.cos(dir) * s];
+    const p2 = [bx - Math.sin(dir) * s, by + Math.cos(dir) * s];
+    return `<path d="M${f2(x)},${f2(y)}L${f2(p1[0])},${f2(p1[1])}L${f2(p2[0])},${f2(p2[1])}Z" fill="${esc(color)}" stroke="none" data-role="annotation" data-ann="${esc(a.id)}"/>`;
+  };
+  if (head) out += headAt(x2, y2, ang);
+  if (both) out += headAt(a.x, a.y, ang + Math.PI);
   return out;
 }
 

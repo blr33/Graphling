@@ -84,6 +84,8 @@ Every push to `main` builds installers for Mac (Apple Silicon, Intel and univers
 
 ## Acknowledgements
 
+PDF files embed [Liberation Sans](https://github.com/liberationfonts) (SIL Open Font License) and [DejaVu Sans](https://dejavu-fonts.github.io/) for Greek letters and symbols; their licences are in `apps/app/src/fonts`.
+
 Several features were suggested by [SigCurve](https://github.com/jameshyojaelee/SigCurve) (MIT licence, © James Lee): the curve-model list, profile-likelihood intervals, global fits and model comparison; non-destructive exclusions; the `.prism` archive layout; the plate-reader formats (and three synthetic test files, see `packages/plot/test/fixtures/README.md`); layout snapping; style copy; colour-blind preview; and exact-P bracket labels. Graphling's code for these is its own, checked against SciPy where it computes statistics.
 
 ## License

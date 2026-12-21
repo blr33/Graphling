@@ -59,13 +59,22 @@ try {
   check((await page.locator(".size-line").innerText()).includes("60 × 45 mm"), "a graph can be set to an exact printed size");
   check((await page.locator(".size-line").innerText()).includes("within Nature's limits"), "the graph is checked against the journal's limits");
   for (const [k, v] of Object.entries(await fileSizes("size-graph"))) check(near(v[0], 60) && near(v[1], 45), `graph ${k} measures ${v.map((x) => x.toFixed(2)).join(" × ")} mm`);
-  await page.click(".zoom button:has-text('+')");
+  const zoomTo = async (item) => {
+    await page.click("button[aria-label='Zoom']");
+    await page.click(`[role^="menuitem"]:has-text('${item}')`);
+  };
+  await zoomTo("300%");
   check((await page.locator(".size-line").innerText()).includes("60 × 45 mm"), "zooming does not change the printed size");
-  await page.click(".zoom .level");
-  check((await page.locator(".zoom .level").innerText()) === "100%", "clicking the zoom level shows the actual size");
+  await zoomTo("actual size");
   const paper = await page.locator(".graph-paper").boundingBox();
   check(near(paper.width, (60 / 25.4) * 96, 0.5), "at 100% the graph is 60 mm wide on a 96 dpi screen");
   await page.screenshot({ path: `${out}/s1-graph.png` });
+
+  // Greek letters and symbols must survive the PDF, whose built-in fonts lack them.
+  await page.fill("section:has(h4:text-is('X axis')) input >> nth=0", "α-Syn (µM), Δ ≥ 5 × 10⁻³");
+  const greek = (await save("PDF", "size-greek.pdf")).toString("latin1");
+  check(/LiberationSans/.test(greek) && /DejaVuSans/.test(greek) && /FontFile2/.test(greek), "text with Greek letters and symbols embeds a font that has them");
+  await page.fill("section:has(h4:text-is('X axis')) input >> nth=0", "");
 
   await menu("Insert", "Layout page");
   await page.waitForSelector(".page-paper");
@@ -86,7 +95,9 @@ try {
   await page.keyboard.press("Escape");
   for (const [k, v] of Object.entries(await fileSizes("size-layout"))) check(near(v[0], 183) && near(v[1], 120), `layout ${k} measures ${v.map((x) => x.toFixed(2)).join(" × ")} mm`);
 
+  await page.click("button[aria-label='Page size']");
   await field("input[aria-label='Page width (mm)']", 80);
+  await page.keyboard.press("Escape");
   const warn = await page.locator(".size-line").innerText();
   check(/past the page edge/.test(warn) && /figure widths are 89/.test(warn), "a graph cut off by the page, and a width the journal does not print, are reported");
   await page.screenshot({ path: `${out}/s3-warnings.png` });
