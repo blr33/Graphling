@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { GRAPH_TYPES, GraphThumb, typeName } from "./GraphTypes";
 import { LogOptions, SCALES, SeparatorOptions, ValueLabelOptions, withScale } from "./ObjectOptions";
-import { COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type ScaleName, type SeriesFormat } from "@graphling/plot";
+import { mmToPt, ptToMm, type GraphSize, COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type ScaleName, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
-const MM = 2.835; // points per millimetre
+const toMm = (pt: number) => Number(ptToMm(pt).toFixed(1));
 
 export function NumField(props: { label: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: number }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -47,7 +47,7 @@ function ScaleSelect(props: { axis: "x" | "y"; spec: GraphSpec; table: DataTable
   );
 }
 
-export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses: Analysis[]; selected: string[]; setSelected: (ids: string[]) => void; update: GraphUpdate; onGallery: () => void; onPickKind: (k: GraphKind) => void }) {
+export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses: Analysis[]; selected: string[]; setSelected: (ids: string[]) => void; update: GraphUpdate; /** Size of the whole graph, in points. */ overall: { width: number; height: number }; onResize: (size: GraphSize) => void; onGallery: () => void; onPickKind: (k: GraphKind) => void }) {
   const { spec, table, update } = props;
   const [more, setMore] = useState(false);
   const ids = table.kind === "column" ? table.columns.map((c) => c.id) : table.datasets.map((d) => d.id);
@@ -237,9 +237,14 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
       <section>
         <h4>Size</h4>
         <div className="pair">
-          <NumField label="Width (mm)" value={Math.round(spec.plotWidth / MM)} onChange={(v) => v && update((g) => ({ ...g, plotWidth: Math.max(30, v * MM) }))} placeholder="" />
-          <NumField label="Height (mm)" value={Math.round(spec.plotHeight / MM)} onChange={(v) => v && update((g) => ({ ...g, plotHeight: Math.max(30, v * MM) }))} placeholder="" />
+          <NumField label="Whole width (mm)" value={toMm(props.overall.width)} onChange={(v) => v && props.onResize({ width: mmToPt(v) })} placeholder="" />
+          <NumField label="Whole height (mm)" value={toMm(props.overall.height)} onChange={(v) => v && props.onResize({ height: mmToPt(v) })} placeholder="" />
         </div>
+        <div className="pair">
+          <NumField label="Axes width (mm)" value={toMm(spec.plotWidth)} onChange={(v) => v && props.onResize({ plotWidth: mmToPt(v) })} placeholder="" />
+          <NumField label="Axes height (mm)" value={toMm(spec.plotHeight)} onChange={(v) => v && props.onResize({ plotHeight: mmToPt(v) })} placeholder="" />
+        </div>
+        <p className="note">Printed size. Resizing never changes text size.</p>
         {isColumn && !heat && (
           <label className="field wide">
             <span>{spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width"}: {Math.round(spec.barWidth * 100)}%</span>
@@ -300,7 +305,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
             <input value={spec.title} onChange={(e) => update((g) => ({ ...g, title: e.target.value }), "title")} />
           </label>
           <div className="pair">
-            <NumField label="Font size (pt)" value={spec.fontSize} onChange={(v) => v && update((g) => ({ ...g, fontSize: Math.max(6, Math.min(36, v)) }))} placeholder="" />
+            <NumField label="Font size (pt)" value={spec.fontSize} onChange={(v) => v && update((g) => ({ ...g, fontSize: Math.max(5, Math.min(36, v)) }))} placeholder="" />
             <NumField label="Symbol size (pt)" value={spec.symbolSize} onChange={(v) => v && update((g) => ({ ...g, symbolSize: Math.max(1, Math.min(20, v)) }))} placeholder="" />
           </div>
           <div className="pair">

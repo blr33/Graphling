@@ -4,6 +4,7 @@
 // figure composer (github.com/jameshyojaelee/SigCurve, MIT licence).
 
 import type { Rect } from "./render";
+import { PT_PER_MM } from "./units";
 
 export interface SnapGuide {
   /** "x": a vertical line at x = at; "y": a horizontal line at y = at. */
@@ -18,7 +19,7 @@ export interface SnapResult {
 }
 
 /** Standard gap between panels: 3 mm, in points. */
-export const PANEL_GAP = 3 * 2.835;
+export const PANEL_GAP = 3 * PT_PER_MM;
 
 /**
  * Adjusts a proposed move so the moving box lines up with nearby targets.

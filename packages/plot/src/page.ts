@@ -2,6 +2,7 @@
 import type { LayoutItem, LayoutPage } from "./model";
 import { annotationBounds, annotationSvg, type Rect } from "./render";
 import { styleFor } from "./style";
+import { mmToPt } from "./units";
 
 /** A rendered graph ready to place: its SVG markup and natural size in points. */
 export interface PlacedSource {
@@ -44,11 +45,10 @@ export function renderPage(page: LayoutPage, sources: Map<string, PlacedSource>,
   let w = page.width;
   let h = page.height;
   if (only) {
-    const pad = 2;
-    const x0 = Math.min(...bounds.map((b) => b.bounds.x)) - pad;
-    const y0 = Math.min(...bounds.map((b) => b.bounds.y)) - pad;
-    const x1 = Math.max(...bounds.map((b) => b.bounds.x + b.bounds.w)) + pad;
-    const y1 = Math.max(...bounds.map((b) => b.bounds.y + b.bounds.h)) + pad;
+    const x0 = Math.min(...bounds.map((b) => b.bounds.x));
+    const y0 = Math.min(...bounds.map((b) => b.bounds.y));
+    const x1 = Math.max(...bounds.map((b) => b.bounds.x + b.bounds.w));
+    const y1 = Math.max(...bounds.map((b) => b.bounds.y + b.bounds.h));
     [ox, oy, w, h] = bounds.length ? [x0, y0, x1 - x0, y1 - y0] : [0, 0, 1, 1];
   }
   const parts: string[] = [];
@@ -61,8 +61,9 @@ export function renderPage(page: LayoutPage, sources: Map<string, PlacedSource>,
       parts.push(only ? `<g transform="translate(${r(-ox)} ${r(-oy)})">${annotationSvg(item, font)}</g>` : annotationSvg(item, font));
     }
   });
-  const W = Math.ceil(w);
-  const H = Math.ceil(h);
+  // Not rounded to whole points: a page of 89 mm must export at 89 mm.
+  const W = Math.round(w * 1000) / 1000;
+  const H = Math.round(h * 1000) / 1000;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}pt" height="${H}pt" viewBox="0 0 ${W} ${H}">` +
     `<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>` +
@@ -73,13 +74,20 @@ export function renderPage(page: LayoutPage, sources: Map<string, PlacedSource>,
 
 const r = (n: number) => String(Math.round(n * 100) / 100);
 
-/** Common page sizes in points (1 mm = 2.835 pt). */
+/** Common page sizes, in points. Journal widths are exact, so a page exports at the width the journal prints. */
 export const PAGE_SIZES: { name: string; width: number; height: number }[] = [
-  { name: "Nature single column (89 mm)", width: 252, height: 200 },
-  { name: "Nature double column (183 mm)", width: 519, height: 340 },
-  { name: "Science 3 columns (18.4 cm)", width: 522, height: 340 },
-  { name: "Cell full width (17.4 cm)", width: 493, height: 340 },
+  { name: "Nature single column (89 mm)", width: mmToPt(89), height: mmToPt(70) },
+  { name: "Nature double column (183 mm)", width: mmToPt(183), height: mmToPt(120) },
+  { name: "Science 3 columns (18.4 cm)", width: mmToPt(184), height: mmToPt(120) },
+  { name: "Cell full width (17.4 cm)", width: mmToPt(174), height: mmToPt(120) },
   { name: "US Letter", width: 612, height: 792 },
-  { name: "A4", width: 595, height: 842 },
+  { name: "A4", width: mmToPt(210), height: mmToPt(297) },
   { name: "Slide 16:9", width: 720, height: 405 },
 ];
+
+/** Pages saved by older versions had presets rounded to whole points; this gives them the exact size. */
+export function exactPageSize(page: { width: number; height: number }): { width: number; height: number } {
+  const p = PAGE_SIZES.find((s) => Math.abs(s.width - page.width) < 1);
+  if (!p) return { width: page.width, height: page.height };
+  return { width: p.width, height: Math.abs(p.height - page.height) < 2 ? p.height : page.height };
+}

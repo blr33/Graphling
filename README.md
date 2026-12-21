@@ -49,11 +49,12 @@ Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the r
 - **Log axes.** Y axes, and X axes on XY graphs, can be linear, log 2, log 10 or natural log (Format menu, format panel, or double-click the axis). Label ticks as values (1, 2, 4, 8), powers (2¹, 2²) or exponents only (1, 2, 3). Zero and negative values have no logarithm, so Graphling says how many it could not draw instead of dropping them silently.
 - **Double-click anything for its options.** Double-click an axis for a linear, log 2, log 10 or natural log scale, range, tick interval, tick length and tick label size, a gap that splits the Y axis into two segments (plain, / or \ marks), and reference lines (solid, dashed or dotted) that you can then drag into place. Double-click a group, the title or a text box to edit it. Options open in a small card that never blocks the window.
 - **Text, arrows and lines** on any graph or layout, dragged into place. Arrowheads are real filled shapes, so they stay editable in Illustrator.
-- **Layout pages** (the Layout tab) arrange several graphs, text and arrows into a figure. Graphs snap to each other's edges and centres, to a 3 mm gap and to the page, with guide lines (hold Alt to place freely); millimetre rulers frame the page; **Letter panels** labels the graphs a, b, c in reading order. Set the page size by journal preset, by typing millimetres, or by dragging its corner. Drag a rectangle to select items, then Ctrl/⌘+C copies just those as vectors.
+- **Layout pages** (the Layout tab) arrange several graphs, text and arrows into a figure. Graphs snap to each other's edges and centres, to a 3 mm gap and to the page, with guide lines (hold Alt to place freely); millimetre rulers frame the page; **Letter panels** labels the graphs a, b, c in reading order. Set the page size by journal preset, by typing millimetres, or by dragging its corner. Resizing a graph on a page changes its axes, never its text size. Drag a rectangle to select items, then Ctrl/⌘+C copies just those as vectors.
 - **Group labels at any angle:** automatic, flat, 45° or 90°.
 - **Search everything.** Press Ctrl/⌘+K and type, for example, "error bars", "log" or "export".
 - **Copy into Illustrator.** Press Ctrl/⌘+C (or **Copy graph**) and paste into Illustrator, PowerPoint or Keynote. The desktop app puts the graph on the clipboard as vector PDF and SVG (plus a PNG fallback), so it arrives as editable shapes and text.
-- **Export.** PDF and SVG (vector), PNG at 300 dpi. Projects are plain JSON (`.graphling`).
+- **Printed size you can trust.** A line under every graph and page gives its printed size in millimetres, its text and line sizes in points, and anything outside the limits of Nature, Science or Cell (figure width, smallest and largest text, thinnest line, items cut off by the page). Set the whole graph to an exact width such as 89 mm; PDF, SVG and PNG files come out at that size. Zoom is shown relative to actual size and never affects the output.
+- **Export.** PDF and SVG (vector), PNG at 300 or 600 dpi. Projects are plain JSON (`.graphling`).
 
 ## Correct statistics
 
@@ -66,6 +67,7 @@ npm install
 npm run dev          # the app in a browser at http://localhost:5173
 npm test             # statistics and renderer tests
 npm run build && npm run e2e -- "$(which google-chrome)" /tmp/shots   # end-to-end test with screenshots
+node e2e/sizes.mjs "$(which google-chrome)" /tmp/shots                 # printed sizes of exports and layouts
 node e2e/features.mjs "$(which google-chrome)" /tmp/shots              # curve fits, Prism and plate files, layout, style, brackets
 npm run tauri -w @graphling/desktop -- dev   # the desktop app (needs Rust)
 ```

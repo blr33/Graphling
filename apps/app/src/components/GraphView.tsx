@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { renderGraph, seriesColor, uid, type Annotation, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
+import { journalIssues, presetName, ptToMm, PT_PER_MM as MM, renderGraph, resizeGraph, seriesColor, uid, type Annotation, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
 import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
 import { round1, startDrag } from "./drag";
 import { NumField } from "./FormatPanel";
+import { SizeLine } from "./SizeLine";
 import { AnnotationOptions, AxisOptions, GroupOptions, Popover, SeparatorOptions, TitleOptions } from "./ObjectOptions";
 
 type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string } | { kind: "width" } | { kind: "separator" });
@@ -20,8 +21,8 @@ interface Props {
   zoom: number;
 }
 
-/** Screen pixels per point at 100% zoom: journal-size graphs are small, so they are shown larger. */
-const baseScale = (g: GraphSpec) => (g.styleName === "Classic" ? 1.6 : 2.6);
+/** Screen pixels per point before zooming: journal-size graphs are small, so they start larger than they print. */
+export const baseScale = (g: GraphSpec) => (g.styleName === "Classic" ? 1.6 : 2.6);
 
 export function GraphView(p: Props) {
   const { spec, table } = p;
@@ -146,7 +147,7 @@ export function GraphView(p: Props) {
     return drag("corner", (pt) => {
       const w = Math.max(60, Math.round(pt.x - plot.x));
       const h = Math.max(60, Math.round(pt.y - plot.y));
-      p.update((g) => ({ ...g, plotWidth: w, plotHeight: h }), "size");
+      p.update((g) => resizeGraph(g, table, { brackets: p.brackets, fits: p.fits }, { plotWidth: w, plotHeight: h }), "size");
     });
   };
 
@@ -294,18 +295,18 @@ export function GraphView(p: Props) {
             onOpen={(id, at) => setPop({ kind: "ann", id, at })}
           />
           {showHandles && (
-            <div className="corner-handle" title="Drag to resize the graph" style={{ left: (plot.x + plot.w) * k - 6, top: (plot.y + plot.h) * k - 6 }} onPointerDown={cornerDrag()} />
+            <div className="corner-handle" title="Drag to resize the graph. Text keeps its size." style={{ left: (plot.x + plot.w) * k - 6, top: (plot.y + plot.h) * k - 6 }} onPointerDown={cornerDrag()} />
           )}
         </div>
       </div>
       <div className="graph-caption">
         {dragging === "bar" && `Bar width ${Math.round(spec.barWidth * 100)}% of each slot`}
-        {dragging === "corner" && `Plot area ${(spec.plotWidth / 2.835).toFixed(0)} × ${(spec.plotHeight / 2.835).toFixed(0)} mm`}
+        {dragging === "corner" && `Plot area ${ptToMm(spec.plotWidth).toFixed(1)} × ${ptToMm(spec.plotHeight).toFixed(1)} mm. Text keeps its size.`}
         {dragging === "yaxis" && `Y axis ${layout.yAxis.min} to ${spec.yAxis.max}`}
         {dragging === "xaxis" && `X axis ${layout.xAxis?.min} to ${spec.xAxis.max}`}
         {dragging === "ref" && "Moving reference line"}
-
       </div>
+      <SizeLine svg={rendered.svg} journal={presetName(spec.styleName)} issues={(m) => journalIssues(m, presetName(spec.styleName), false)} />
       {pop && (
         <Popover
           at={pop.at}
@@ -335,8 +336,6 @@ export function GraphView(p: Props) {
   );
 }
 
-const MM = 2.835;
-
 /** Type an exact bar width: as a percent of each group's slot (kept when the graph is resized) or in millimetres. */
 function WidthOptions({ spec, slot, update }: { spec: GraphSpec; slot: number; update: (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void }) {
   const set = (w: number) => update((g) => ({ ...g, barWidth: Math.round(Math.min(1, Math.max(0.05, w)) * 1000) / 1000 }));
@@ -346,7 +345,7 @@ function WidthOptions({ spec, slot, update }: { spec: GraphSpec; slot: number; u
         <NumField label="Percent of slot" value={Math.round(spec.barWidth * 1000) / 10} onChange={(v) => v !== null && set(v / 100)} placeholder="" />
         <NumField label="Width (mm)" value={Math.round(((spec.barWidth * slot) / MM) * 100) / 100} onChange={(v) => v !== null && set((v * MM) / slot)} placeholder="" />
       </div>
-      <p className="note">Percent keeps bars in proportion when the graph is resized. Millimetres are the printed width at 100%. Every bar changes together.</p>
+      <p className="note">Percent keeps bars in proportion when the graph is resized. Millimetres are the printed width. Every bar changes together.</p>
     </div>
   );
 }

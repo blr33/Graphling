@@ -5,6 +5,8 @@
 // no gridlines). They will be replaced by values measured from reference graphs.
 // Keep every visual constant here so the calibration touches one file.
 
+import { PT_PER_MM as MM } from "./units";
+
 export interface GraphStyle {
   fontFamily: string;
   fontWeight: number;
@@ -28,6 +30,10 @@ export interface GraphStyle {
   /** Panel letter (a, b, c or A, B, C) size in points and case. */
   panelLabelSize: number;
   panelLabelUpper: boolean;
+  /** Smallest and largest text the journal allows, in points (panel letters aside). */
+  textRange: [number, number];
+  /** Thinnest line allowed, in points. */
+  minLine: number;
 }
 
 /**
@@ -53,6 +59,8 @@ export const JOURNAL: GraphStyle = {
   margin: 3,
   panelLabelSize: 8,
   panelLabelUpper: false,
+  textRange: [5, 7],
+  minLine: 0.25,
 };
 
 /** Science: about 7 pt Helvetica lettering, lines at least 0.5 pt, panel letters A, B, C in 10 pt bold. */
@@ -61,6 +69,7 @@ export const SCIENCE: GraphStyle = {
   fontFamily: "Helvetica, Arial, Arimo, 'Liberation Sans', sans-serif",
   panelLabelSize: 10,
   panelLabelUpper: true,
+  minLine: 0.5,
 };
 
 /** Cell Press: Arial only, 6 to 8 pt at print size, capital panel letters. */
@@ -69,6 +78,7 @@ export const CELL: GraphStyle = {
   fontFamily: "Arial, Arimo, 'Liberation Sans', Helvetica, sans-serif",
   panelLabelSize: 9,
   panelLabelUpper: true,
+  textRange: [6, 8],
 };
 
 export const CLASSIC: GraphStyle = {
@@ -88,6 +98,8 @@ export const CLASSIC: GraphStyle = {
   margin: 7,
   panelLabelSize: 18,
   panelLabelUpper: true,
+  textRange: [0, Infinity],
+  minLine: 0,
 };
 
 export interface Palette {
@@ -176,8 +188,6 @@ export interface StylePreset {
   column: [number, number];
   xy: [number, number];
 }
-
-const MM = 2.835;
 
 export const STYLES: Record<StyleName, StylePreset> = {
   Nature: {

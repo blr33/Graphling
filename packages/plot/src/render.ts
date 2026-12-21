@@ -86,7 +86,7 @@ class Svg {
   }
   symbol(kind: string, x: number, y: number, size: number, fill: string, stroke: string, extra = "") {
     const r = size / 2;
-    const sw = Math.max(0.25, this.style.errorBarWidth * 0.75);
+    const sw = Math.max(0.25, this.style.minLine, this.style.errorBarWidth * 0.75);
     if (kind === "square") this.rect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8, fill, stroke, sw, extra);
     else if (kind === "triangle") this.path(`M${f2(x)},${f2(y - r * 1.1)}L${f2(x + r)},${f2(y + r * 0.75)}L${f2(x - r)},${f2(y + r * 0.75)}Z`, fill, stroke, sw, extra);
     else if (kind === "diamond") this.path(`M${f2(x)},${f2(y - r * 1.2)}L${f2(x + r * 1.2)},${f2(y)}L${f2(x)},${f2(y + r * 1.2)}L${f2(x - r * 1.2)},${f2(y)}Z`, fill, stroke, sw, extra);
@@ -167,7 +167,7 @@ function drawTickLabel(svg: Svg, x: number, y: number, label: string, size: numb
   const expW = textWidth(p.exp, size * EXP_SCALE);
   const join = anchor === "end" ? x - expW : x + (textWidth(p.base, size) - expW) / 2;
   svg.text(join, y, p.base, size, "end");
-  svg.text(join + size * 0.04, y - size * 0.38, p.exp, size * EXP_SCALE, "start");
+  svg.text(join + size * 0.04, y - size * 0.38, p.exp, size * EXP_SCALE, "start", ` data-role="superscript"`);
 }
 
 /**
@@ -186,6 +186,8 @@ export function hiddenByLog(spec: GraphSpec, table0: DataTable): { x: number; y:
 const tickLen = (axis: AxisSpec, style: GraphStyle) => (axis.tickLength != null && axis.tickLength >= 0 ? axis.tickLength : style.tickLength);
 /** Tick label size for an axis: its own setting, or the style's default. */
 const tickFont = (axis: AxisSpec, style: GraphStyle, fs: number) => (axis.tickLabelSize && axis.tickLabelSize > 0 ? axis.tickLabelSize : fs * style.tickLabelScale);
+/** Text sized relative to the graph's font stays within the journal's limits (or at the chosen font size, if that is outside them). */
+const within = (size: number, style: GraphStyle, fs: number) => Math.min(Math.max(style.textRange[1], fs), Math.max(Math.min(style.textRange[0], fs), size));
 const dashArray = (d: LineDash | undefined, w: number) => (d === "dashed" ? ` stroke-dasharray="${f2(w * 6 + 2)} ${f2(w * 4 + 1.5)}"` : d === "dotted" ? ` stroke-dasharray="${f2(Math.max(w, 0.4))} ${f2(w * 3 + 1)}" stroke-linecap="round"` : "");
 
 /** Space taken to the left of the plot by the Y axis ticks, labels and title. */
@@ -197,7 +199,8 @@ function yAxisWidth(scale: Scale, style: GraphStyle, spec: GraphSpec) {
 }
 
 /** Reference lines across the plot at data values on either axis. */
-function drawRefLines(svg: Svg, axis: AxisSpec, which: "x" | "y", toPos: (v: number) => number, plot: Rect, fs: number, out: Layout["refLines"]) {
+function drawRefLines(svg: Svg, axis: AxisSpec, which: "x" | "y", toPos: (v: number) => number, plot: Rect, fs: number, style: GraphStyle, out: Layout["refLines"]) {
+  const size = within(fs * 0.85, style, fs);
   for (const r of axis.refLines ?? []) {
     if (!Number.isFinite(r.value)) continue;
     const pos = toPos(r.value);
@@ -207,8 +210,8 @@ function drawRefLines(svg: Svg, axis: AxisSpec, which: "x" | "y", toPos: (v: num
     if (which === "y") svg.line(plot.x, pos, plot.x + plot.w, pos, r.color, r.width, extra);
     else svg.line(pos, plot.y, pos, plot.y + plot.h, r.color, r.width, extra);
     if (r.label) {
-      if (which === "y") svg.text(plot.x + plot.w - 1, pos - fs * 0.25, r.label, fs * 0.85, "end", ` font-weight="400"`);
-      else svg.text(pos + 2, plot.y + fs * 0.9, r.label, fs * 0.85, "start", ` font-weight="400"`);
+      if (which === "y") svg.text(plot.x + plot.w - 1, pos - fs * 0.25, r.label, size, "end", ` font-weight="400"`);
+      else svg.text(pos + 2, plot.y + fs * 0.9, r.label, size, "start", ` font-weight="400"`);
     }
     out.push({ id: r.id, axis: which, pos });
   }
@@ -262,7 +265,7 @@ export function annotationSvg(a: Annotation, fontFamily: string): string {
 function drawOverlays(svg: Svg, spec: GraphSpec, style: GraphStyle, plot: Rect, layout: Pick<Layout, "title" | "annotations">) {
   const fs = spec.fontSize;
   if (spec.title) {
-    const size = fs * 1.15;
+    const size = within(fs * 1.15, style, fs);
     const dx = spec.titleOffset?.dx ?? 0;
     const dy = spec.titleOffset?.dy ?? 0;
     const cx = plot.x + plot.w / 2 + dx;
@@ -428,7 +431,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   if (![0, 45, 90].includes(vl.angle)) vl.angle = 0;
 
   const refs: Layout["refLines"] = [];
-  drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, refs);
+  drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, style, refs);
 
   cols.forEach((c, i) => {
     const cx = plot.x + slot * (i + 0.5);
@@ -548,7 +551,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
       const x1 = plot.x + slot * (i1 + 0.5);
       const text = bracketText(br, spec.bracketLabel);
       const isStars = /^[*]+$/.test(text) || text === "ns";
-      const size = isStars && text !== "ns" ? fs * 1.05 : tickSize * 0.9;
+      const size = within(isStars && text !== "ns" ? fs * 1.05 : tickSize * 0.9, style, fs);
       const tw = textWidth(text, size) + fs * 0.4;
       const lx0 = Math.min(x0, (x0 + x1) / 2 - tw / 2);
       const lx1 = Math.max(x1, (x0 + x1) / 2 + tw / 2);
@@ -742,8 +745,8 @@ function renderHeatmap(spec: GraphSpec, table: ColumnTable, extras: RenderExtras
   const svg = new Svg(style);
   const groups: Layout["groups"] = [];
   const lines = opt.showValues ? (opt.second !== "none" ? 2 : 1) : opt.second !== "none" ? 1 : 0;
-  // Cell text shrinks to fit, but never below 5 pt (the journals' minimum).
-  const cellFont = Math.max(5, Math.min(tick, (ch * 0.8) / Math.max(1, lines * 1.15)));
+  // Cell text shrinks to fit, but never below the journal's minimum.
+  const cellFont = Math.max(style.textRange[0] || 5, Math.min(tick, (ch * 0.8) / Math.max(1, lines * 1.15)));
   const fitsText = lines > 0 && ch >= cellFont * lines * 1.05;
 
   cols.forEach((col, c) => {
@@ -765,7 +768,7 @@ function renderHeatmap(spec: GraphSpec, table: ColumnTable, extras: RenderExtras
       const ink = luminance(fill) > 0.4 ? "#000000" : "#ffffff";
       const y0 = y + ch / 2 - ((parts.length - 1) * cellFont * 1.15) / 2 + cellFont * 0.35;
       parts.forEach((t, k) => {
-        const size = k === 0 ? cellFont : cellFont * 0.85;
+        const size = k === 0 ? cellFont : within(cellFont * 0.85, style, fs);
         svg.parts.push(`<text x="${f2(x + cw / 2)}" y="${f2(y0 + k * cellFont * 1.15)}" font-family="${esc(style.fontFamily)}" font-weight="${k === 0 ? style.fontWeight : 400}" font-size="${f2(size)}" text-anchor="middle" fill="${ink}" data-role="cell-text">${esc(t)}</text>`);
       });
     }
@@ -882,8 +885,8 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   svg.raw(`<defs><clipPath id="plotclip"><rect x="${f2(plot.x)}" y="${f2(plot.y - 1)}" width="${f2(plot.w + 1)}" height="${f2(plot.h + 1)}"/></clipPath></defs>`);
 
   const refs: Layout["refLines"] = [];
-  drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, refs);
-  drawRefLines(svg, spec.xAxis, "x", X, plot, fs, refs);
+  drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, style, refs);
+  drawRefLines(svg, spec.xAxis, "x", X, plot, fs, style, refs);
   table.datasets.forEach((ds, di) => {
     const color = seriesColor(spec.palette, di, table.datasets.length, spec.series[ds.id]?.color);
     const sym = spec.series[ds.id]?.symbol ?? (["circle", "square", "triangle", "diamond"] as const)[di % 4];
@@ -996,8 +999,9 @@ function drawPanelLabel(svg: Svg, spec: GraphSpec, style: GraphStyle) {
 }
 
 function finish(svg: Svg, width: number, height: number, layout: Layout): Rendered {
-  const w = Math.ceil(width);
-  const h = Math.ceil(height);
+  // Not rounded to whole points, so a graph set to a size in millimetres exports at that size.
+  const w = Math.round(width * 1000) / 1000;
+  const h = Math.round(height * 1000) / 1000;
   layout.width = w;
   layout.height = h;
   const out =

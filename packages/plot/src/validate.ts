@@ -2,6 +2,7 @@
 // so anything that is drawn or shown is checked for the right type, and colours
 // must be plain hex codes. Unknown or malformed parts are dropped, not trusted.
 import type { Project } from "./model";
+import { exactPageSize } from "./page";
 
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const MAX_ITEMS = 10000;
@@ -83,6 +84,7 @@ export function parseProject(text: string): Project {
   }
   const sources = arr(p.sources).filter((x) => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && typeof x.text === "string");
   const layouts = arr(p.layouts).filter((l) => isObj(l) && typeof l.id === "string" && Array.isArray(l.items));
+  for (const l of layouts as Record<string, unknown>[]) if (typeof l.width === "number" && typeof l.height === "number") Object.assign(l, exactPageSize({ width: l.width, height: l.height }));
   return {
     format: "graphling-project",
     version: 1,

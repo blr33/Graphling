@@ -11,6 +11,8 @@ export * from "./exclusions";
 export * from "./prismfile";
 export * from "./plates";
 export * from "./snap";
+export * from "./units";
+export * from "./size";
 export * from "./copystyle";
 export * from "./colorvision";
 export * from "./convert";

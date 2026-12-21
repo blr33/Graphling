@@ -15,6 +15,10 @@ import {
   PALETTES,
   STYLES,
   copyStyle,
+  measureSvg,
+  ptToMm,
+  resizeGraph,
+  type GraphSize,
   feColorMatrix,
   importPrism,
   VISION_MODES,
@@ -40,8 +44,8 @@ import { AnalyzeDialog } from "./components/AnalyzeDialog";
 import { ExamplesDialog } from "./components/ExamplesDialog";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FormatPanel } from "./components/FormatPanel";
-import { GraphView } from "./components/GraphView";
-import { LayoutView, arrange } from "./components/LayoutView";
+import { GraphView, baseScale } from "./components/GraphView";
+import { LayoutView, PAGE_SCALE, arrange } from "./components/LayoutView";
 import { AiSettingsDialog, DropBox, SourceView, readDataFiles } from "./components/Files";
 import { ImportDialog } from "./components/ImportDialog";
 import { loadAi, type AiSettings } from "./ai";
@@ -79,6 +83,12 @@ function loadAutosave(): Project | null {
   }
 }
 
+/** "89 × 70 mm": the size of a drawing on paper. */
+const printedSize = (svg: string) => {
+  const m = measureSvg(svg);
+  return `${Number(ptToMm(m.width).toFixed(1))} × ${Number(ptToMm(m.height).toFixed(1))} mm`;
+};
+
 export function App() {
   const { project, update, replace, undo, redo, canUndo, canRedo } = useProject(emptyProject());
   const [sel, setSel] = useState<Sel>(null);
@@ -94,7 +104,11 @@ export function App() {
   const [ai, setAi] = useState<AiSettings>(loadAi);
   const [aiSettings, setAiSettings] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [zoom, setZoom] = useState(1);
+  // Graphs and layout pages keep separate zoom levels, so "actual size" on one does not shrink the other.
+  const [zooms, setZooms] = useState({ graph: 1, layout: 1 });
+  const zoomView = sel?.type === "layout" ? "layout" : "graph";
+  const zoom = zooms[zoomView];
+  const setZoom = (z: number | ((old: number) => number)) => setZooms((all) => ({ ...all, [zoomView]: typeof z === "number" ? z : z(all[zoomView]) }));
   // Graph type gallery: change the current graph's type, or pick a type for a new graph of a table.
   const [gallery, setGallery] = useState<{ mode: "change" } | { mode: "new"; tableId: string } | null>(null);
   // Conversion prompt: a graph type was picked that needs the other kind of table.
@@ -294,6 +308,36 @@ export function App() {
     return m;
   }, [project.graphs, project.tables, outputs, sel?.type]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Screen size relative to paper: a screen pixel is 1/96 inch and a point is 1/72 inch.
+  const viewScale = (currentGraph ? baseScale(currentGraph) : PAGE_SCALE) / (96 / 72);
+  const actualSize = () => setZoom(1 / viewScale);
+
+  /** Resizes a graph everywhere it appears. Its text, lines and symbols keep their size. */
+  const resize = (id: string) => (size: GraphSize, key?: string) =>
+    updateGraph(id)((g) => {
+      const t = table(g.tableId);
+      return t ? resizeGraph(g, t, graphExtras(g), size) : g;
+    }, key);
+  /** Older versions scaled graphs on a layout, text included. Moves that scale into each graph's own size instead. */
+  const restoreText = () => {
+    const page = currentLayout;
+    if (!page) return;
+    update((p) => {
+      const scale = new Map(page.items.flatMap((i) => (i.kind === "graph" && i.scale !== 1 ? [[i.graphId, i.scale] as const] : [])));
+      return {
+        ...p,
+        graphs: p.graphs.map((g) => {
+          const s = scale.get(g.id);
+          const t = p.tables.find((x) => x.id === g.tableId);
+          const now = s && t && renderGraph(g, t, graphExtras(g)).layout;
+          return now ? resizeGraph(g, t!, graphExtras(g), { width: now.width * s, height: now.height * s }) : g;
+        }),
+        layouts: (p.layouts ?? []).map((l) => (l.id === page.id ? { ...l, items: l.items.map((i) => (i.kind === "graph" ? { ...i, scale: 1 } : i)) } : l)),
+      };
+    });
+    setMessage("Text is back to full size; the graphs keep their place and size. Undo reverses it.");
+  };
+
   /** What Copy and Export act on: the current graph, or the current layout page (or its selection). */
   const target = (): { svg: string; name: string } | null => {
     if (currentLayout) return { svg: renderPage(currentLayout, sources, layoutSel.length ? layoutSel : undefined).svg, name: currentLayout.name };
@@ -301,7 +345,7 @@ export function App() {
     return null;
   };
 
-  const doExport = async (fmt: "svg" | "png" | "pdf") => {
+  const doExport = async (fmt: "svg" | "png" | "pdf", dpi = 300) => {
     const t = target();
     if (!t) {
       setMessage("Select a graph or layout to export.");
@@ -309,8 +353,8 @@ export function App() {
     }
     const { svg, name } = t;
     try {
-      const ok = fmt === "svg" ? await exportSvg(svg, name) : fmt === "png" ? await exportPng(svg, name, 300) : await exportPdf(svg, name);
-      if (ok) setMessage(`Exported ${name} as ${fmt.toUpperCase()}.`);
+      const ok = fmt === "svg" ? await exportSvg(svg, name) : fmt === "png" ? await exportPng(svg, name, dpi) : await exportPdf(svg, name);
+      if (ok) setMessage(`Exported ${name} as ${fmt.toUpperCase()}, ${printedSize(svg)}.`);
     } catch (e) {
       setMessage(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -344,7 +388,7 @@ export function App() {
     if (!t) return;
     try {
       const how = await copyGraph(t.svg);
-      setMessage(how === "vector" ? "Copied as vector artwork. Paste into Illustrator, PowerPoint or Keynote." : "Copied. In the desktop app the copy is full vector PDF.");
+      setMessage(how === "vector" ? `Copied as vector artwork, ${printedSize(t.svg)}.` : `Copied as a picture. Browsers drop its size, so set it to ${printedSize(t.svg)} after pasting, or use the desktop app.`);
     } catch (e) {
       setMessage(`Copy failed: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -639,6 +683,7 @@ export function App() {
         { label: "PDF (vector)", run: () => doExport("pdf"), disabled: !hasArt },
         { label: "SVG (vector)", run: () => doExport("svg"), disabled: !hasArt },
         { label: "PNG (300 dpi)", run: () => doExport("png"), disabled: !hasArt },
+        { label: "PNG (600 dpi)", run: () => doExport("png", 600), disabled: !hasArt },
       ],
     },
     {
@@ -660,7 +705,7 @@ export function App() {
       items: [
         { label: "Zoom in", run: () => setZoom((z) => Math.min(3, z + 0.25)) },
         { label: "Zoom out", run: () => setZoom((z) => Math.max(0.5, z - 0.25)) },
-        { label: "Actual size", run: () => setZoom(1) },
+        { label: "Actual size (as printed)", run: actualSize },
         "sep",
         { label: "Sidebar grouped by family", run: () => setNavMode("family"), checked: navMode === "family" },
         { label: "Sidebar grouped by type", run: () => setNavMode("type"), checked: navMode === "type" },
@@ -909,7 +954,7 @@ export function App() {
                 <h2>{currentGraph.name}</h2>
                 <span className="zoom">
                   <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>−</button>
-                  {Math.round(zoom * 100)}%
+                  <button className="level" onClick={actualSize} title="How large the drawing looks on screen; it never changes the printed size. Click for actual size (100% on a standard 96 dpi screen).">{Math.round(zoom * viewScale * 100)}%</button>
                   <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>+</button>
                 </span>
               </div>
@@ -931,7 +976,7 @@ export function App() {
                 <h2>{currentLayout.name}</h2>
                 <span className="zoom">
                   <button onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}>−</button>
-                  {Math.round(zoom * 100)}%
+                  <button className="level" onClick={actualSize} title="How large the drawing looks on screen; it never changes the printed size. Click for actual size (100% on a standard 96 dpi screen).">{Math.round(zoom * viewScale * 100)}%</button>
                   <button onClick={() => setZoom((z) => Math.min(3, z + 0.25))}>+</button>
                 </span>
               </div>
@@ -944,6 +989,8 @@ export function App() {
                 setSelected={setLayoutSel}
                 onOpenGraph={(id) => setSel({ type: "graph", id })}
                 onCopy={doCopy}
+                onResizeGraph={(id, size, key) => resize(id)(size, key)}
+                onRestoreText={restoreText}
                 onPanelLetters={(letters) => update((p) => ({ ...p, graphs: p.graphs.map((g) => (letters.has(g.id) ? { ...g, panelLabel: letters.get(g.id) } : g)) }))}
                 zoom={zoom}
               />
@@ -953,7 +1000,7 @@ export function App() {
         </main>
 
         {currentGraph && currentTable && showFormat && (
-          <FormatPanel onGallery={() => setGallery({ mode: "change" })} onPickKind={(k) => pickKind(k, currentTable, currentGraph.id)} spec={currentGraph} table={currentTable} analyses={project.analyses} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} />
+          <FormatPanel overall={measureSvg(renderGraph(currentGraph, currentTable, extras).svg)} onResize={resize(currentGraph.id)} onGallery={() => setGallery({ mode: "change" })} onPickKind={(k) => pickKind(k, currentTable, currentGraph.id)} spec={currentGraph} table={currentTable} analyses={project.analyses} selected={selectedSeries} setSelected={setSelectedSeries} update={updateGraph(currentGraph.id)} />
         )}
       </div>
 

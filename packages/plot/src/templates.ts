@@ -1,5 +1,6 @@
 import { DEFAULT_HEATMAP, type Analysis, type ColumnTable, type GraphKind, type GraphSpec, type Project, type XYTable } from "./model";
 import { DEFAULT_PALETTE, DEFAULT_STYLE, STYLES, type StyleName } from "./style";
+import { mmToPt } from "./units";
 
 let counter = 0;
 export function uid(prefix: string): string {
@@ -128,6 +129,6 @@ export function newAnalysis(tableId: string, type: Analysis["type"], name: strin
   return { id: uid("a"), name, tableId, type, options };
 }
 
-export function newLayout(name: string, width = 519, height = 340): import("./model").LayoutPage {
+export function newLayout(name: string, width = mmToPt(183), height = mmToPt(120)): import("./model").LayoutPage {
   return { id: uid("l"), name, width, height, items: [] };
 }

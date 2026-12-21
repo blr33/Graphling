@@ -111,6 +111,16 @@ kbd { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; paddin
 .corner-handle { width: 12px; height: 12px; border: 1.5px solid var(--accent); background: #fff; cursor: nwse-resize; pointer-events: auto; border-radius: 2px; }
 .corner-handle:hover { background: var(--accent); }
 .graph-caption { color: var(--muted); font-size: 12px; }
+.size-line { color: var(--muted); font-size: 12px; }
+.size-line p { margin: 0; }
+.size-line b { color: var(--text, inherit); font-weight: 600; }
+.size-line .ok { color: #15803d; }
+.size-line ul { margin: 4px 0 0; padding: 0; list-style: none; color: #b45309; }
+.size-line li::before { content: "⚠ "; }
+.page-stage + .size-line { margin-top: 10px; text-align: center; }
+.item-size { display: flex; justify-content: center; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+.item-size input { width: 60px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; }
+.zoom .level { border: 0; background: none; padding: 0; color: inherit; min-width: 42px; text-align: center; cursor: pointer; }
 
 /* Format panel */
 .format { width: 290px; background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 12px 14px 30px; }

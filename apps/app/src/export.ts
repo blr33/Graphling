@@ -1,3 +1,4 @@
+import { setPngDpi } from "@graphling/plot";
 import { saveFile } from "./fileio";
 
 const safe = (s: string) => s.replace(/[^\w\- ]+/g, "").trim() || "graph";
@@ -6,7 +7,7 @@ export async function exportSvg(svg: string, name: string) {
   return saveFile(`${safe(name)}.svg`, svg, "svg", "SVG image");
 }
 
-/** Rasterizes the SVG at the given resolution (dots per inch). */
+/** Rasterizes the SVG at the given resolution (dots per inch), and records it so the picture opens at its printed size. */
 export async function svgToPng(svg: string, dpi: number): Promise<Uint8Array> {
   const m = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
   const w = m ? parseFloat(m[1]) : 400;
@@ -26,7 +27,7 @@ export async function svgToPng(svg: string, dpi: number): Promise<Uint8Array> {
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   URL.revokeObjectURL(url);
   const blob: Blob = await new Promise((res) => canvas.toBlob((b) => res(b!), "image/png"));
-  return new Uint8Array(await blob.arrayBuffer());
+  return setPngDpi(new Uint8Array(await blob.arrayBuffer()), dpi);
 }
 
 export async function exportPng(svg: string, name: string, dpi = 300) {

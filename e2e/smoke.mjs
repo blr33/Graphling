@@ -227,7 +227,7 @@ try {
   await page.fill("input[aria-label='Page width (mm)']", "120");
   await page.press("input[aria-label='Page width (mm)']", "Enter");
   const pw = (await page.locator(".page-paper").boundingBox()).width;
-  check(Math.abs(pw - 120 * 2.835 * 1.6) < 3, `typing a page width resizes the page (${pw.toFixed(0)} px)`);
+  check(Math.abs(pw - (120 * 72 / 25.4) * 1.6) < 3, `typing a page width resizes the page (${pw.toFixed(0)} px)`);
   await page.fill("input[aria-label='Page width (mm)']", "183");
   await page.press("input[aria-label='Page width (mm)']", "Enter");
   await page.click(".layout-tools button:has-text('Arrange')");

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PAGE_SIZES, panelLetters, readingOrder, renderPage, snapMove, styleFor, uid, type Annotation, type SnapGuide, type GraphSpec, type LayoutItem, type LayoutPage, type PlacedSource, type Rect } from "@graphling/plot";
+import { journalIssues, mmToPt, pageJournal, pageOverflow, presetName, ptToMm, PT_PER_MM as MM, type GraphSize, PAGE_SIZES, panelLetters, readingOrder, renderPage, snapMove, styleFor, uid, type Annotation, type SnapGuide, type GraphSpec, type LayoutItem, type LayoutPage, type PlacedSource, type Rect } from "@graphling/plot";
 import { AnnotationHandles, makeAnnotation } from "./AnnotationHandles";
 import { round1, startDrag, type Pt } from "./drag";
 import { AnnotationOptions, Popover } from "./ObjectOptions";
+import { SizeLine } from "./SizeLine";
+
+/** Screen pixels per point on a layout page before zooming. */
+export const PAGE_SCALE = 1.6;
 
 type PageUpdate = (fn: (p: LayoutPage) => LayoutPage, coalesce?: string) => void;
-const MM = 2.835;
 
 interface Props {
   page: LayoutPage;
@@ -16,10 +19,17 @@ interface Props {
   setSelected: (ids: string[]) => void;
   onOpenGraph: (graphId: string) => void;
   onCopy: () => void;
+  /** Changes a graph's own size; its text keeps its size. */
+  onResizeGraph: (graphId: string, size: GraphSize, coalesce?: string) => void;
+  /** Turns graphs that an older version scaled (text and all) into resized graphs with full-size text. */
+  onRestoreText: () => void;
   /** Sets each graph's panel letter (graph id → letter). */
   onPanelLetters: (letters: Map<string, string>) => void;
   zoom: number;
 }
+
+/** Dragging the page edge moves in whole millimetres. */
+const wholeMm = (pt: number) => mmToPt(Math.max(25, Math.round(ptToMm(pt))));
 
 const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -49,7 +59,7 @@ export function arrange(page: LayoutPage, sources: Map<string, PlacedSource>): L
 
 export function LayoutView(p: Props) {
   const { page, sources } = p;
-  const k = 1.6 * p.zoom;
+  const k = PAGE_SCALE * p.zoom;
   const wrap = useRef<HTMLDivElement>(null);
   const rendered = useMemo(() => renderPage(page, sources), [page, sources]);
   const boundsOf = new Map(rendered.bounds.map((b) => [b.id, b.bounds]));
@@ -149,11 +159,20 @@ export function LayoutView(p: Props) {
   const placeGraph = (graphId: string) => {
     const src = sources.get(graphId);
     if (!src) return;
-    const fit = Math.min(1, (page.width - 16) / src.width);
-    const at = nextSlot(page, sources, src.width * fit);
-    add({ id: uid("i"), kind: "graph", graphId, x: round1(at.x), y: round1(at.y), scale: Number(fit.toFixed(3)) });
+    // Always placed at its own size. If it is wider than the page, the size line below says so.
+    const at = nextSlot(page, sources, src.width);
+    add({ id: uid("i"), kind: "graph", graphId, x: round1(at.x), y: round1(at.y), scale: 1 });
   };
-  const sizeName = PAGE_SIZES.find((s) => Math.abs(s.width - page.width) < 1 && Math.abs(s.height - page.height) < 1)?.name ?? "";
+  const sizeName = PAGE_SIZES.find((s) => Math.abs(s.width - page.width) < 0.1 && Math.abs(s.height - page.height) < 0.1)?.name ?? "";
+  const journal = pageJournal(page, presetName(p.graphs.find((g) => page.items.some((i) => i.kind === "graph" && i.graphId === g.id))?.styleName));
+  const graphOf = (itemId: string) => {
+    const it = page.items.find((i) => i.id === itemId);
+    return it?.kind === "graph" ? p.graphs.find((g) => g.id === it.graphId) : undefined;
+  };
+  const overflow = pageOverflow(page, sources);
+  const scaled = page.items.filter((i) => i.kind === "graph" && Math.abs(i.scale - 1) > 0.001);
+  const chosen = p.selected.length === 1 ? graphOf(p.selected[0]) : undefined;
+  const chosenSize = chosen && sources.get(chosen.id);
   const popItem = pop ? anns.find((a) => a.id === pop.id) : undefined;
 
   return (
@@ -165,9 +184,9 @@ export function LayoutView(p: Props) {
             <option key={g.id} value={g.id}>{g.name}</option>
           ))}
         </select>
-        <button data-insert="text" onClick={() => add(makeAnnotation("text", uid("a"), { x: page.width / 2, y: 20 + (anns.length % 6) * 14 }, 8))}>+ Text</button>
-        <button data-insert="arrow" onClick={() => add(makeAnnotation("arrow", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Arrow</button>
-        <button data-insert="line" onClick={() => add(makeAnnotation("line", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 8))}>+ Line</button>
+        <button data-insert="text" onClick={() => add(makeAnnotation("text", uid("a"), { x: page.width / 2, y: 20 + (anns.length % 6) * 14 }, 7))}>+ Text</button>
+        <button data-insert="arrow" onClick={() => add(makeAnnotation("arrow", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 7))}>+ Arrow</button>
+        <button data-insert="line" onClick={() => add(makeAnnotation("line", uid("a"), { x: page.width / 2, y: page.height / 2 + (anns.length % 6) * 14 }, 7))}>+ Line</button>
         <button onClick={() => p.update((pg) => arrange(pg, sources))} title="Line the graphs up in rows">Arrange</button>
         <button onClick={letterPanels} title="Letter the graphs a, b, c… (or A, B, C… for Science and Cell styles) in reading order">Letter panels</button>
         <span className="sep" />
@@ -238,13 +257,16 @@ export function LayoutView(p: Props) {
                   {on && (
                     <div
                       className="item-corner"
-                      title="Drag to resize this graph"
+                      title="Drag to resize this graph. Text keeps its size. Hold Shift to keep the proportions."
                       style={{ left: (b.x + b.w) * k - 6, top: (b.y + b.h) * k - 6 }}
                       onPointerDown={(e) => {
-                        const w0 = sources.get(it.graphId)?.width ?? 100;
-                        startDrag(e, toPt, (pt) => {
-                          const sc = Math.max(0.2, Math.min(4, (pt.x - it.x) / w0));
-                          p.update((pg) => ({ ...pg, items: pg.items.map((i) => (i.id === it.id && i.kind === "graph" ? { ...i, scale: Number(sc.toFixed(3)) } : i)) }), `scale-${it.id}`);
+                        const g0 = p.graphs.find((g) => g.id === it.graphId);
+                        if (!g0) return;
+                        const shift = e.shiftKey;
+                        startDrag(e, toPt, (pt, s) => {
+                          const plotWidth = g0.plotWidth + (pt.x - s.x) / it.scale;
+                          const plotHeight = shift ? (g0.plotHeight * plotWidth) / g0.plotWidth : g0.plotHeight + (pt.y - s.y) / it.scale;
+                          p.onResizeGraph(it.graphId, { plotWidth, plotHeight }, "size");
                         });
                       }}
                     />
@@ -268,7 +290,7 @@ export function LayoutView(p: Props) {
               title="Drag to resize the page"
               style={{ left: page.width * k - 6, top: page.height * k - 6 }}
               onPointerDown={(e) =>
-                startDrag(e, toPt, (pt) => p.update((pg) => ({ ...pg, width: Math.max(72, Math.round(pt.x)), height: Math.max(72, Math.round(pt.y)) }), "page-size"))
+                startDrag(e, toPt, (pt) => p.update((pg) => ({ ...pg, width: wholeMm(pt.x), height: wholeMm(pt.y) }), "page-size"))
               }
             />
             {marquee && <div className="marquee" style={{ left: marquee.x * k, top: marquee.y * k, width: marquee.w * k, height: marquee.h * k }} />}
@@ -279,6 +301,24 @@ export function LayoutView(p: Props) {
         </div>
         </div>
       </div>
+      <SizeLine
+        svg={rendered.svg}
+        journal={journal}
+        issues={(m) => [
+          ...(scaled.length ? [<>{scaled.length === 1 ? "One graph was" : `${scaled.length} graphs were`} scaled in an older version, text included. <button className="link" onClick={p.onRestoreText}>Restore text size</button></>] : []),
+          ...overflow.map((o) => `“${graphOf(o.id)?.name ?? "A text box or line"}” runs ${ptToMm(o.by).toFixed(1)} mm past the page edge and will be cut off.`),
+          ...journalIssues(m, journal, true),
+        ]}
+      />
+      {chosen && chosenSize && (
+        <div className="item-size">
+          <b>{chosen.name}</b>
+          <MmInput label="Graph width (mm)" value={chosenSize.width} onChange={(v) => p.onResizeGraph(chosen.id, { width: v })} min={10} />
+          ×
+          <MmInput label="Graph height (mm)" value={chosenSize.height} onChange={(v) => p.onResizeGraph(chosen.id, { height: v })} min={10} />
+          mm. Text keeps its size.
+        </div>
+      )}
       <p className="hint layout-hint">Graphs snap to each other's edges and centres, to a 3 mm gap, and to the page. Hold Alt (Option) while dragging to place freely.</p>
       {pop && popItem && (
         <Popover at={pop.at} title={popItem.kind === "text" ? "Text box" : "Arrow or line"} onClose={() => setPop(null)}>
@@ -296,7 +336,7 @@ export function LayoutView(p: Props) {
   );
 }
 
-function MmInput(props: { label: string; value: number; onChange: (pt: number) => void }) {
+function MmInput(props: { label: string; value: number; onChange: (pt: number) => void; min?: number }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
@@ -304,11 +344,11 @@ function MmInput(props: { label: string; value: number; onChange: (pt: number) =
       aria-label={props.label}
       title={props.label}
       inputMode="decimal"
-      value={draft ?? String(Math.round(props.value / MM))}
+      value={draft ?? String(Number(ptToMm(props.value).toFixed(1)))}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
         const v = Number(draft);
-        if (draft !== null && Number.isFinite(v) && v >= 25 && v <= 1000) props.onChange(Math.round(v * MM));
+        if (draft !== null && Number.isFinite(v) && v >= (props.min ?? 25) && v <= 1000) props.onChange(mmToPt(v));
         setDraft(null);
       }}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
