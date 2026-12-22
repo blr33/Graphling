@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { DEFAULT_STYLE, STYLES, newColumnTable, newGraph, newXYTable, renderGraph, type GraphKind, type StyleName } from "@graphling/plot";
+import { DEFAULT_STYLE, STYLES, newColumnTable, newGraph, newGroupedTable, newXYTable, renderGraph, type GraphKind, type StyleName } from "@graphling/plot";
 import brand from "../../../../brand.json";
 import pkg from "../../package.json";
 
-export type TableKind = "column" | "xy";
+export type TableKind = "column" | "xy" | "grouped";
 
 export interface StartChoice {
   table: TableKind;
@@ -13,7 +13,7 @@ export interface StartChoice {
   style: StyleName;
 }
 
-type AnyKind = TableKind | "grouped" | "contingency" | "survival" | "parts" | "multivar" | "nested";
+type AnyKind = TableKind | "contingency" | "survival" | "parts" | "multivar" | "nested";
 
 interface TableType {
   kind: AnyKind;
@@ -48,8 +48,8 @@ const TABLE_TYPES: TableType[] = [
     kind: "grouped",
     name: "Grouped",
     heading: "Grouped tables have two grouping variables: one in the columns, one in the rows",
-    use: "Genotype by treatment, or several readouts per condition. Analyzed with two-way ANOVA.",
-    available: false,
+    use: "Genotype by treatment, or several readouts per condition. Rows go along the X axis; columns are coloured groups named in a legend.",
+    available: true,
     diagram: { head: ["", "Wild type", "Knockout"], sub: ["", "Y1 Y2", "Y1 Y2"], rows: [["Vehicle", "· ·", "· ·"], ["Drug", "· ·", "· ·"]] },
   },
   {
@@ -103,11 +103,15 @@ const GRAPHS: Record<TableKind, { kind: GraphKind; name: string }[]> = {
     { kind: "heatmap", name: "Heat map" },
   ],
   xy: [{ kind: "xy", name: "Points with error bars" }],
+  grouped: [
+    { kind: "groupedDot", name: "Grouped dot plot" },
+    { kind: "groupedBar", name: "Grouped bars with points" },
+  ],
 };
 
 function Thumbnail({ table, graph, style }: { table: TableKind; graph: GraphKind; style: StyleName }) {
   const svg = useMemo(() => {
-    const t = table === "column" ? newColumnTable("t", true) : newXYTable("t", true);
+    const t = table === "column" ? newColumnTable("t", true) : table === "grouped" ? newGroupedTable("t", true) : newXYTable("t", true);
     const g = newGraph(t.id, graph, "g", "", style);
     if (t.kind === "column") t.columns.forEach((c) => (c.name = ""));
     if (t.kind === "column" && graph === "heatmap") {
@@ -126,7 +130,7 @@ function Thumbnail({ table, graph, style }: { table: TableKind; graph: GraphKind
 /** A miniature of how the data table is laid out. */
 function FormatDiagram({ t, replicates }: { t: TableType; replicates: number }) {
   const d = t.diagram;
-  const xyReps = t.kind === "xy" && replicates > 1;
+  const xyReps = (t.kind === "xy" && replicates > 1) || t.kind === "grouped";
   return (
     <table className="format-diagram" aria-label={`${t.name} table layout`}>
       <thead>
@@ -191,7 +195,7 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
 
   const chooseTable = (k: AnyKind) => {
     setKind(k);
-    if (k === "column" || k === "xy") setGraph(GRAPHS[k][0].kind);
+    if (k in GRAPHS) setGraph(GRAPHS[k as TableKind][0].kind);
   };
 
   return (
@@ -254,7 +258,7 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
           </div>
 
           {!table ? (
-            <p className="welcome-later">This table type is planned for a later version. Column and XY tables are available now.</p>
+            <p className="welcome-later">This table type is planned for a later version. XY, Column and Grouped tables are available now.</p>
           ) : (
             <>
               <fieldset>
@@ -290,6 +294,12 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
                       replicate values in side-by-side subcolumns
                     </label>
                   </>
+                ) : table === "grouped" ? (
+                  <label className="radio">
+                    <span className="opt-label">Values:</span> Enter
+                    <input type="number" aria-label="Replicate values per group" min={1} max={50} value={replicates} onChange={(e) => setReplicates(Math.max(1, Math.min(50, Number(e.target.value) || 1)))} />
+                    replicate values in side-by-side subcolumns. You can change this later.
+                  </label>
                 ) : (
                   <p className="opt-note">Enter replicate values stacked down each column. Mean, error bars and tests are calculated for you.</p>
                 )}

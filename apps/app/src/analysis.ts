@@ -1,4 +1,4 @@
-import { withoutExcluded, type Analysis, type AnalysisType, type Bracket, type DataTable, type FitCurve, type XYTable } from "@graphling/plot";
+import { groupedCells, withoutExcluded, type Analysis, type AnalysisType, type Bracket, type DataTable, type FitCurve, type XYTable } from "@graphling/plot";
 import {
   compareFits,
   curveModel,
@@ -52,6 +52,9 @@ export const COLUMN_ANALYSES: AnalysisChoice[] = [
   { type: "anova", label: "One-way ANOVA", description: "Compares the means of three or more groups, then tests which pairs differ." },
 ];
 
+/** Tests offered for grouped tables, where each combination of category and group is one group of values. */
+export const GROUPED_ANALYSES: AnalysisChoice[] = COLUMN_ANALYSES.filter((c) => c.type !== "anova").map((c) => (c.type === "descriptive" ? { ...c, description: "Mean, SD, SEM, median, quartiles and the 95% confidence interval of each group in each category." } : c));
+
 export const XY_ANALYSES: AnalysisChoice[] = [
   { type: "linear", label: "Linear regression", description: "Fits a straight line and reports the slope, intercept and R²." },
   { type: "fourpl", label: "Nonlinear regression (curve fit)", description: "Dose-response (EC50, IC50), enzyme kinetics, binding, exponential decay and growth. Profile-likelihood confidence intervals, global fits and model comparison." },
@@ -72,6 +75,10 @@ export function runAnalysis(a: Analysis, table0: DataTable | undefined): Analysi
   const base: AnalysisOutput = { title: a.name, summary: "", assumptions: [], rows: [], brackets: [], fits: [] };
   if (!table) return { ...base, error: "The data table for this analysis was deleted." };
   try {
+    if (table.kind === "grouped") {
+      if (!GROUPED_ANALYSES.some((c) => c.type === a.type)) throw new Error("This analysis is not available for grouped tables.");
+      return runColumn(a, groupedCells(table), base);
+    }
     if (table.kind === "column") return runColumn(a, table, base);
     return runXY(a, table, base);
   } catch (e) {

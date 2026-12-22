@@ -1,4 +1,4 @@
-import { DEFAULT_HEATMAP, type Analysis, type ColumnTable, type GraphKind, type GraphSpec, type Project, type XYTable } from "./model";
+import { DEFAULT_HEATMAP, type Analysis, type ColumnTable, type GraphKind, type GraphSpec, type GroupedTable, type Project, type XYTable } from "./model";
 import { DEFAULT_PALETTE, DEFAULT_STYLE, STYLES, type StyleName } from "./style";
 import { mmToPt } from "./units";
 
@@ -96,8 +96,31 @@ export function newXYTable(name: string, sample: boolean | StartData, replicates
   };
 }
 
+/** A grouped table: conditions down the side (the X axis), groups across the top (the legend). */
+export function newGroupedTable(name: string, sample: boolean | StartData, replicates = 3): GroupedTable {
+  const make = (rowNames: string[], sets: [string, number[]][]): GroupedTable => {
+    const jitter = [0, 0.09, -0.07, 0.05, -0.1, 0.03, 0.08, -0.04];
+    return {
+      id: uid("t"),
+      kind: "grouped",
+      name,
+      rowNames,
+      replicates,
+      datasets: sets.map(([n, means], s) => ({
+        id: uid("d"),
+        name: n,
+        values: Array.from({ length: replicates }, (_, k) => means.map((m, r) => Math.round(m * (1 + jitter[(k + r * 2 + s * 3) % jitter.length]) * 100) / 100)),
+      })),
+    };
+  };
+  if (sample === "starter") return make(["Vehicle", "Drug"], [["Wild type", [1, 2.4]], ["Knockout", [0.9, 1.2]]]);
+  if (sample === true) return make(["Vehicle", "Drug A", "Drug B"], [["Wild type", [1, 2.4, 3.1]], ["Knockout", [0.9, 1.2, 2.2]]]);
+  return { id: uid("t"), kind: "grouped", name, rowNames: [], replicates, datasets: ["Group A", "Group B"].map((n) => ({ id: uid("d"), name: n, values: Array.from({ length: replicates }, () => blank(6)) })) };
+}
+
 export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle = "", styleName: StyleName = DEFAULT_STYLE): GraphSpec {
   const xy = kind === "xy";
+  const grouped = kind === "groupedDot" || kind === "groupedBar";
   const st = STYLES[styleName];
   return {
     id: uid("g"),
@@ -105,13 +128,13 @@ export function newGraph(tableId: string, kind: GraphKind, name: string, yTitle 
     tableId,
     kind,
     title: "",
-    plotWidth: xy ? st.xy[0] : st.column[0],
+    plotWidth: xy || grouped ? st.xy[0] : st.column[0],
     plotHeight: xy ? st.xy[1] : st.column[1],
     xAxis: { title: "", min: null, max: null, scale: "linear" },
     yAxis: { title: yTitle, min: null, max: null, scale: "linear" },
     errorBars: kind === "box" || kind === "violin" || kind === "heatmap" ? "none" : "SD",
-    barWidth: kind === "scatter" ? 0.5 : kind === "violin" ? 0.8 : 0.7,
-    showPoints: kind === "bar",
+    barWidth: kind === "scatter" ? 0.5 : kind === "groupedDot" ? 0.7 : kind === "groupedBar" ? 0.9 : kind === "violin" ? 0.8 : 0.7,
+    showPoints: kind === "bar" || kind === "groupedBar",
     symbolSize: st.symbolSize,
     lineWidth: st.lineWidth,
     fontSize: st.fontSize,

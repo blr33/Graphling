@@ -1,6 +1,7 @@
 import { describe } from "@graphling/stats";
 import { withoutExcluded } from "./exclusions";
-import { DEFAULT_HEATMAP, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type HeatmapOptions, type LineDash, type XYTable } from "./model";
+import { baseKind, CLUSTER, groupedRowName, groupedRows } from "./grouped";
+import { DEFAULT_HEATMAP, DEFAULT_LEGEND, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, type Annotation, type AxisSpec, type Cell, type ColumnTable, type DataTable, type GraphSpec, type GroupedTable, type HeatmapOptions, type LineDash, type XYTable } from "./model";
 import { brokenScale, linearScale, logScale, splitPower, type Scale, type ScaleBreak } from "./scale";
 import { isCallout, isOpenShape, shapeBox, shapePath } from "./shapes";
 import { PALETTES, mapColor, palette, seriesColor, styleFor, textWidth, type GraphStyle } from "./style";
@@ -47,11 +48,14 @@ export interface Layout {
   plot: Rect;
   /** Center of each group's slot (column graphs), in graph coordinates. */
   slot: number;
+  /** Drawn groups. On grouped graphs one series appears once per category. */
   groups: { seriesId: string; cx: number; halfWidth: number; bounds: Rect }[];
   yAxis: { min: number; max: number; log: boolean; gap?: ScaleBreak; region: Rect };
   xAxis: { min: number; max: number; log: boolean; region: Rect } | null;
   /** The graph title's box, when there is a title. */
   title?: Rect;
+  /** The legend's box, when it is shown. */
+  legend?: Rect;
   /** Reference lines, with their position in graph points, for drag handles. */
   refLines: { id: string; axis: "x" | "y"; pos: number }[];
   /** Bounds of each annotation, for selection and dragging. */
@@ -137,7 +141,102 @@ export function renderGraph(spec: GraphSpec, table0: DataTable, extras: RenderEx
   // Excluded values stay in the table but are not drawn.
   const table = withoutExcluded(table0);
   if (table.kind === "column" && spec.kind === "heatmap") return renderHeatmap(spec, table, extras);
+  if (table.kind === "grouped") return renderGrouped(spec, table, extras);
   return table.kind === "column" ? renderColumn(spec, table, extras) : renderXY(spec, table, extras);
+}
+
+/** One entry in the legend. `swatch` is a filled square, for bars, boxes and violins. */
+interface LegendEntry {
+  id: string;
+  name: string;
+  fill: string;
+  mark: "swatch" | "circle" | "square" | "triangle" | "diamond";
+}
+
+interface LegendPlan {
+  /** Extra room the legend needs above the plot. */
+  top: number;
+  /** The legend's box once the plot is placed. */
+  place: (plot: Rect) => Rect;
+  draw: (svg: Svg, plot: Rect) => Rect;
+}
+
+/** Works out the legend's size and place. Returns null when it is hidden. */
+function planLegend(spec: GraphSpec, style: GraphStyle, entries: LegendEntry[], byDefault: boolean): LegendPlan | null {
+  const opt = { ...DEFAULT_LEGEND, ...spec.legend };
+  if (!entries.length || !(opt.show ?? byDefault)) return null;
+  const fs = spec.fontSize;
+  const size = within(fs * style.tickLabelScale, style, fs);
+  const mark = Math.max(...entries.map((e) => (e.mark === "swatch" ? size * 0.85 : spec.symbolSize)));
+  const toText = mark * 1.5 + fs * 0.4;
+  const rowH = Math.max(size * 1.5, mark * 1.2);
+  const widths = entries.map((e) => toText + textWidth(e.name, size));
+  // Each entry's place inside the box: one column, or for "top" as many per row as the plot is wide.
+  const at: { x: number; y: number }[] = [];
+  let w = Math.max(...widths);
+  let h = rowH * entries.length;
+  if (opt.position === "top") {
+    const gap = fs;
+    let x = 0;
+    let row = 0;
+    w = 0;
+    entries.forEach((_, i) => {
+      if (x > 0 && x + widths[i] > spec.plotWidth) {
+        x = 0;
+        row++;
+      }
+      at.push({ x, y: rowH * (row + 0.5) });
+      w = Math.max(w, x + widths[i]);
+      x += widths[i] + gap;
+    });
+    h = rowH * (row + 1);
+  } else entries.forEach((_, i) => at.push({ x: 0, y: rowH * (i + 0.5) }));
+
+  const finite = (v: number | undefined, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.max(-2000, Math.min(2000, v)) : d);
+  const place = (plot: Rect): Rect => {
+    if (opt.position === "top") return { x: plot.x + Math.max(0, (plot.w - w) / 2), y: plot.y - h - fs * 0.4, w, h };
+    if (opt.position === "free") return { x: Math.max(style.margin, plot.x + finite(opt.x, plot.w - w)), y: Math.max(style.margin, plot.y + finite(opt.y, 0)), w, h };
+    return { x: plot.x + plot.w + fs - mark / 2, y: plot.y + fs * 0.6 - rowH / 2, w, h };
+  };
+  return {
+    top: opt.position === "top" ? h + fs * 0.4 : 0,
+    place,
+    draw: (svg, plot) => {
+      const box = place(plot);
+      svg.raw(`<g data-role="legend">`);
+      entries.forEach((e, i) => {
+        const cx = box.x + at[i].x + mark / 2;
+        const cy = box.y + at[i].y;
+        svg.raw(`<g data-role="legend-item" data-series="${esc(e.id)}">`);
+        if (e.mark === "swatch") svg.rect(cx - mark / 2, cy - mark / 2, mark, mark, e.fill, palette(spec.palette).stroke, spec.lineWidth);
+        else svg.symbol(e.mark, cx, cy, spec.symbolSize, e.fill, "#000000");
+        svg.text(box.x + at[i].x + toText, cy + size * 0.35, e.name, size, "start", ` font-weight="400"`);
+        svg.raw(`</g>`);
+      });
+      svg.raw(`</g>`);
+      return box;
+    },
+  };
+}
+
+/** Grows the drawing so a legend that was dragged past the right or bottom edge is not cut off. */
+function withLegend(width: number, height: number, legend: LegendPlan | null, plot: Rect, margin: number): [number, number] {
+  if (!legend) return [width, height];
+  const b = legend.place(plot);
+  return [Math.max(width, b.x + b.w + margin), Math.max(height, b.y + b.h + margin)];
+}
+
+/** A grouped graph is a column graph whose columns are gathered into categories and share their group's colour. */
+function renderGrouped(spec: GraphSpec, table: GroupedTable, extras: RenderExtras): Rendered {
+  const rows = Math.max(1, groupedRows(table));
+  const categories = Array.from({ length: rows }, (_, r) => (groupedRows(table) ? groupedRowName(table, r) : ""));
+  const cells: ColumnTable = {
+    id: table.id,
+    kind: "column",
+    name: table.name,
+    columns: categories.flatMap((_, r) => table.datasets.map((d) => ({ id: d.id, name: d.name, values: d.values.map((v) => v[r] ?? null) }))),
+  };
+  return renderColumn({ ...spec, kind: baseKind(spec.kind) }, cells, extras, categories);
 }
 
 function makeScale(axis: GraphSpec["yAxis"], lo: number, hi: number, includeZero: boolean, allowGap = false, bars = false): Scale {
@@ -179,7 +278,7 @@ export function hiddenByLog(spec: GraphSpec, table0: DataTable): { x: number; y:
   if (spec.kind === "heatmap") return { x: 0, y: 0 };
   const table = withoutExcluded(table0);
   const count = (cells: Cell[]) => cells.filter((v) => typeof v === "number" && v <= 0).length;
-  const y = spec.yAxis.scale === "linear" ? 0 : table.kind === "column" ? table.columns.reduce((n, c) => n + count(c.values), 0) : table.datasets.reduce((n, d) => n + d.values.reduce((k, col) => k + count(col), 0), 0);
+  const y = spec.yAxis.scale === "linear" ? 0 : table.kind === "column" ? table.columns.reduce((n, c) => n + count(c.values), 0) : (table.datasets as { values: Cell[][] }[]).reduce((n, d) => n + d.values.reduce((k, col) => k + count(col), 0), 0);
   return { x: table.kind === "xy" && spec.xAxis.scale !== "linear" ? count(table.x) : 0, y };
 }
 
@@ -377,17 +476,22 @@ function drawYAxis(svg: Svg, scale: Scale, plot: Rect, spec: GraphSpec, style: G
   svg.raw(`</g>`);
 }
 
-function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras): Rendered {
+/** `categories`: for grouped graphs, the X axis labels; each holds an equal run of the table's columns. */
+function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras, categories?: string[]): Rendered {
   const style = extras.style ?? styleFor(spec.styleName);
   const fs = spec.fontSize;
   const tickSize = fs * style.tickLabelScale;
   const cols = table.columns;
   const n = Math.max(1, cols.length);
+  // Groups per category, and so the number of colours: all of them unless the graph is grouped.
+  const per = categories ? Math.max(1, cols.length / categories.length) : n;
   const stats = cols.map((c) => ({ ...errorRange(c.values, spec.errorBars), d: describe(c.values) }));
   let lo = Infinity;
   let hi = -Infinity;
   cols.forEach((c, i) => {
     const s = stats[i];
+    // An empty group has no mean or range to fit on the axis.
+    if (!s.n) return;
     if (spec.kind === "box") {
       lo = Math.min(lo, s.d.min);
       hi = Math.max(hi, s.d.max);
@@ -433,19 +537,31 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   const yScale = makeScale(spec.yAxis, lo, hi, spec.yAxis.scale === "linear" && lo >= 0, true, spec.kind === "bar");
 
   // Horizontal layout.
-  const slot = spec.plotWidth / n;
-  const labels = cols.map((c) => c.name);
+  const labels = categories ?? cols.map((c) => c.name);
+  const labelSlot = spec.plotWidth / Math.max(1, labels.length);
+  const slot = categories ? (labelSlot * CLUSTER) / per : labelSlot;
+  /** Centre of a group, measured from the left end of the X axis. */
+  const centre = (i: number) => (categories ? labelSlot * (Math.floor(i / per) + (1 - CLUSTER) / 2) + slot * ((i % per) + 0.5) : slot * (i + 0.5));
   const xTick = tickFont(spec.xAxis, style, fs);
   const maxLabel = Math.max(0, ...labels.map((l) => textWidth(l, xTick)));
   const want = spec.xAxis.labelAngle ?? "auto";
-  const angle = want === "auto" ? (maxLabel > slot * 0.95 ? 45 : 0) : want;
+  const angle = want === "auto" ? (maxLabel > labelSlot * 0.95 ? 45 : 0) : want;
   const labelBlock = angle === 45 ? maxLabel * Math.SQRT1_2 + xTick * 0.7 : angle === 90 ? maxLabel + xTick * 0.3 : xTick;
   const left = style.margin + yAxisWidth(yScale, style, spec);
-  const top = topMargin(spec, style, fs);
+  const colorOf = (i: number) => seriesColor(spec.palette, i % per, per, spec.series[cols[i].id]?.color);
+  const legend = planLegend(
+    spec,
+    style,
+    cols.slice(0, per).map((c, i) => {
+      const f = spec.series[c.id];
+      return { id: c.id, name: c.name, fill: spec.kind === "scatter" ? f?.pointColor ?? colorOf(i) : colorOf(i), mark: spec.kind === "scatter" ? f?.symbol ?? "circle" : "swatch" };
+    }),
+    !!categories && per > 1,
+  );
+  const top = topMargin(spec, style, fs) + (legend?.top ?? 0);
   const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
   const xTitleH = spec.xAxis.title ? style.axisTitleGap + fs : 0;
-  const width = left + plot.w + style.margin + fs * 0.3;
-  const height = top + plot.h + style.tickLabelGap + fs * 0.2 + labelBlock + xTitleH + style.margin;
+  const [width, height] = withLegend(left + plot.w + style.margin + fs * 0.3, top + plot.h + style.tickLabelGap + fs * 0.2 + labelBlock + xTitleH + style.margin, legend, plot, style.margin);
 
   const svg = new Svg(style);
   const Y = (v: number) => plot.y + plot.h * (1 - yScale.norm(v));
@@ -461,9 +577,9 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, style, refs);
 
   cols.forEach((c, i) => {
-    const cx = plot.x + slot * (i + 0.5);
+    const cx = plot.x + centre(i);
     const half = (slot * spec.barWidth) / 2;
-    const color = seriesColor(spec.palette, i, n, spec.series[c.id]?.color);
+    const color = colorOf(i);
     const s = stats[i];
     const sym = spec.series[c.id]?.symbol ?? "circle";
     let topY = plot.y + plot.h;
@@ -525,7 +641,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     if (spec.kind === "scatter" || spec.showPoints) {
       const vals = c.values.filter((v): v is number => typeof v === "number");
       const ys = vals.map(Y);
-      const offs = swarm(ys, spec.symbolSize, Math.max(half, spec.symbolSize));
+      const offs = swarm(ys, spec.symbolSize, categories ? Math.max(half, slot / 2 - spec.symbolSize / 2) : Math.max(half, spec.symbolSize));
       // On bars and boxes, points are white with a black outline so they show on any fill color.
       const fill = spec.series[c.id]?.pointColor ?? (spec.kind === "scatter" ? color : "#ffffff");
       const stroke = "#000000";
@@ -574,8 +690,8 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
     for (const br of sorted) {
       const i0 = Math.min(br.a, br.b);
       const i1 = Math.max(br.a, br.b);
-      const x0 = plot.x + slot * (i0 + 0.5);
-      const x1 = plot.x + slot * (i1 + 0.5);
+      const x0 = plot.x + centre(i0);
+      const x1 = plot.x + centre(i1);
       const text = bracketText(br, spec.bracketLabel);
       const isStars = /^[*]+$/.test(text) || text === "ns";
       const size = within(isStars && text !== "ns" ? fs * 1.05 : tickSize * 0.9, style, fs);
@@ -629,7 +745,7 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   svg.line(plot.x, xAxisY, plot.x + plot.w, xAxisY, "#000000", style.axisLineWidth);
   const ly = plot.y + plot.h + style.tickLabelGap + fs * 0.2;
   labels.forEach((l, i) => {
-    const cx = plot.x + slot * (i + 0.5);
+    const cx = plot.x + labelSlot * (i + 0.5);
     if (angle === 45) {
       const ax = cx + xTick * 0.35;
       const ay = ly + xTick * 0.45;
@@ -643,10 +759,12 @@ function renderColumn(spec: GraphSpec, table: ColumnTable, extras: RenderExtras)
   if (spec.xAxis.title) svg.text(plot.x + plot.w / 2, ly + labelBlock + style.axisTitleGap + fs * 0.8, spec.xAxis.title, fs, "middle");
   svg.raw(`</g>`);
 
+  const legendBox = legend?.draw(svg, plot);
   const over: Pick<Layout, "title" | "annotations"> = { annotations: [] };
   drawOverlays(svg, spec, style, plot, over);
   return finish(svg, width, height, {
     ...over,
+    legend: legendBox,
     refLines: refs,
     separators,
     width,
@@ -864,7 +982,6 @@ function rowStats(table: XYTable, ds: XYTable["datasets"][number], row: number, 
 function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Rendered {
   const style = extras.style ?? styleFor(spec.styleName);
   const fs = spec.fontSize;
-  const tickSize = fs * style.tickLabelScale;
   const xs = table.x;
   let xlo = Infinity;
   let xhi = -Infinity;
@@ -893,17 +1010,20 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   const xScale = makeScale(spec.xAxis, xlo, xhi, false);
   const yScale = makeScale(spec.yAxis, ylo, yhi, spec.yAxis.scale === "linear" && ylo >= 0, true);
   const left = style.margin + yAxisWidth(yScale, style, spec);
-  const top = topMargin(spec, style, fs);
+  const looks = table.datasets.map((ds, di) => ({
+    color: seriesColor(spec.palette, di, table.datasets.length, spec.series[ds.id]?.color),
+    sym: spec.series[ds.id]?.symbol ?? (["circle", "square", "triangle", "diamond"] as const)[di % 4],
+  }));
+  const legend = planLegend(spec, style, table.datasets.map((d, i) => ({ id: d.id, name: d.name, fill: looks[i].color, mark: looks[i].sym })), table.datasets.length > 1);
+  const top = topMargin(spec, style, fs) + (legend?.top ?? 0);
   const plot: Rect = { x: left, y: top, w: spec.plotWidth, h: spec.plotHeight };
-  const multi = table.datasets.length > 1;
-  const legendW = multi ? fs * 1.5 + spec.symbolSize + Math.max(...table.datasets.map((d) => textWidth(d.name, tickSize))) : 0;
   const xTickSize = tickFont(spec.xAxis, style, fs);
   const lastTick = xScale.format(xScale.ticks[xScale.ticks.length - 1] ?? 0);
-  const width = left + plot.w + Math.max(style.margin, tickLabelWidth(lastTick, xTickSize) / 2 + 2) + legendW;
   const xt = spec.xAxis.title || table.xTitle;
   const xTitleH = xt ? style.axisTitleGap + fs : 0;
   const tickOut = style.tickDirection === "out" ? tickLen(spec.xAxis, style) : 0;
-  const height = top + plot.h + tickOut + style.tickLabelGap + xTickSize + xTitleH + style.margin;
+  const rightEdge = Math.max(style.margin, tickLabelWidth(lastTick, xTickSize) / 2 + 2);
+  const [width, height] = withLegend(left + plot.w + rightEdge, top + plot.h + tickOut + style.tickLabelGap + xTickSize + xTitleH + style.margin, legend, plot, rightEdge + fs * 0.1);
   const svg = new Svg(style);
   const X = (v: number) => plot.x + plot.w * xScale.norm(v);
   const Y = (v: number) => plot.y + plot.h * (1 - yScale.norm(v));
@@ -915,8 +1035,7 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   drawRefLines(svg, spec.yAxis, "y", Y, plot, fs, style, refs);
   drawRefLines(svg, spec.xAxis, "x", X, plot, fs, style, refs);
   table.datasets.forEach((ds, di) => {
-    const color = seriesColor(spec.palette, di, table.datasets.length, spec.series[ds.id]?.color);
-    const sym = spec.series[ds.id]?.symbol ?? (["circle", "square", "triangle", "diamond"] as const)[di % 4];
+    const { color, sym } = looks[di];
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
@@ -971,12 +1090,6 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
     });
     svg.raw(`</g>`);
     if (Number.isFinite(minX)) groups.push({ seriesId: ds.id, cx: (minX + maxX) / 2, halfWidth: (maxX - minX) / 2, bounds: { x: minX, y: minY, w: maxX - minX, h: maxY - minY } });
-    if (multi) {
-      const lx = plot.x + plot.w + fs;
-      const ly = plot.y + fs * 0.6 + di * (tickSize * 1.5);
-      svg.symbol(sym, lx, ly, spec.symbolSize, color, "#000000");
-      svg.text(lx + spec.symbolSize + fs * 0.4, ly + tickSize * 0.35, ds.name, tickSize, "start", ` font-weight="400"`);
-    }
   });
 
   drawGapBand(svg, yScale, plot);
@@ -995,10 +1108,12 @@ function renderXY(spec: GraphSpec, table: XYTable, extras: RenderExtras): Render
   if (xt) svg.text(plot.x + plot.w / 2, yb + Math.max(0, tl) + style.tickLabelGap + xTickSize + style.axisTitleGap + fs * 0.8, xt, fs, "middle");
   svg.raw(`</g>`);
 
+  const legendBox = legend?.draw(svg, plot);
   const over: Pick<Layout, "title" | "annotations"> = { annotations: [] };
   drawOverlays(svg, spec, style, plot, over);
   return finish(svg, width, height, {
     ...over,
+    legend: legendBox,
     refLines: refs,
     width,
     height,

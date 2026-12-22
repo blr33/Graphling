@@ -4,6 +4,12 @@ import {
   convertTable,
   needsConversion,
   rebuildConverted,
+  baseKind,
+  DEFAULT_LEGEND,
+  fitGroupedWidth,
+  newGroupedTable,
+  refitGroupedWidth,
+  seriesIds,
   tableKindFor,
   type ConvertLayout,
   emptyProject,
@@ -71,6 +77,17 @@ type Sel = { type: Kind; id: string } | null;
 /** The axes of a graph that hold numbers, and so can be linear or logarithmic. */
 const logAxes = (g: GraphSpec): { key: "xAxis" | "yAxis"; name: string }[] =>
   g.kind === "heatmap" ? [] : g.kind === "xy" ? [{ key: "yAxis", name: "Y" }, { key: "xAxis", name: "X" }] : [{ key: "yAxis", name: "Y" }];
+
+/** A grouped graph is made as wide as its groups need. */
+const sized = (t: DataTable, g: GraphSpec) => (t.kind === "grouped" ? fitGroupedWidth(g, t) : g);
+/** Applies a journal preset: its text, line and symbol sizes, and its usual plot size. */
+const restyle = (g: GraphSpec, n: StyleName, t: DataTable | undefined): GraphSpec => {
+  const st = STYLES[n];
+  const [plotWidth, plotHeight] = g.kind === "xy" || t?.kind === "grouped" ? st.xy : st.column;
+  const next = { ...g, styleName: n, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth, plotHeight };
+  return t ? sized(t, next) : next;
+};
+const TABLE_ICON: Record<DataTable["kind"], string> = { column: "▥", xy: "XY", grouped: "▤" };
 
 const TABS: [Kind, string][] = [["table", "Data"], ["graph", "Graph"], ["analysis", "Analysis"], ["layout", "Layout"]];
 const AUTOSAVE = "graphling-autosave";
@@ -157,8 +174,15 @@ export function App() {
   const currentGraph = sel?.type === "graph" ? project.graphs.find((g) => g.id === sel.id) : undefined;
   const currentTable = sel?.type === "table" ? table(sel.id) : currentGraph ? table(currentGraph.tableId) : sel?.type === "analysis" ? table(project.analyses.find((a) => a.id === sel.id)?.tableId) : undefined;
 
+  const showsLegend = currentGraph?.legend?.show ?? (!!currentTable && currentTable.kind !== "column" && currentTable.datasets.length > 1);
+
   const updateTable = useCallback(
-    (id: string) => (fn: (t: DataTable) => DataTable, key?: string) => update((p) => ({ ...p, tables: p.tables.map((t) => (t.id === id ? fn(t) : t)) }), key ? `${id}-${key}` : undefined),
+    (id: string) => (fn: (t: DataTable) => DataTable, key?: string) => update((p) => {
+        const before = p.tables.find((t) => t.id === id);
+        if (!before) return p;
+        const after = fn(before);
+        return { ...p, tables: p.tables.map((t) => (t.id === id ? after : t)), graphs: after.kind === "grouped" ? p.graphs.map((g) => refitGroupedWidth(g, before, after)) : p.graphs };
+      }, key ? `${id}-${key}` : undefined),
     [update],
   );
   const updateLayout = useCallback(
@@ -173,9 +197,9 @@ export function App() {
   const create = (c: StartChoice) => {
     const base = start === "table" ? project : emptyProject();
     const n = base.tables.length + 1;
-    const t = c.table === "column" ? newColumnTable(`Data ${n}`, c.data) : newXYTable(`Data ${n}`, c.data, c.replicates);
+    const t = c.table === "column" ? newColumnTable(`Data ${n}`, c.data) : c.table === "grouped" ? newGroupedTable(`Data ${n}`, c.data, c.replicates) : newXYTable(`Data ${n}`, c.data, c.replicates);
     if (t.kind === "column" && c.graph === "heatmap") t.rowNames = c.data === "starter" ? ["Gene A", "Gene B", "Gene C"] : undefined;
-    const g = newGraph(t.id, c.graph, `Graph ${n}`, c.data === "starter" && c.graph !== "heatmap" ? (c.table === "column" ? "Fold change" : "Response (%)") : "", c.style);
+    const g = sized(t, newGraph(t.id, c.graph, `Graph ${n}`, c.data === "starter" && c.graph !== "heatmap" ? (c.table === "xy" ? "Response (%)" : "Fold change") : "", c.style));
     const next: Project = { ...base, tables: [...base.tables, t], graphs: [...base.graphs, g] };
     if (start === "table") update(() => next);
     else replace(next);
@@ -202,7 +226,7 @@ export function App() {
 
   const addGraph = (t: DataTable, kind?: GraphKind) => {
     const n = project.graphs.length + 1;
-    const g = newGraph(t.id, kind ?? (t.kind === "column" ? "scatter" : "xy"), `Graph ${n}`);
+    const g = sized(t, newGraph(t.id, kind ?? (t.kind === "column" ? "scatter" : t.kind === "grouped" ? "groupedDot" : "xy"), `Graph ${n}`));
     update((p) => ({ ...p, graphs: [...p.graphs, g] }));
     setSel({ type: "graph", id: g.id });
   };
@@ -227,8 +251,8 @@ export function App() {
     let g: GraphSpec;
     if (old) {
       // Same graph (so layouts that use it keep it), redrawn from the new table with its name and titles kept.
-      g = { ...newGraph(target.id, c.kind, old.name, old.yAxis.title, old.styleName && old.styleName in STYLES ? (old.styleName as StyleName) : undefined), id: old.id, title: old.title };
-    } else g = newGraph(target.id, c.kind, `Graph ${project.graphs.length + 1}`);
+      g = { ...sized(target, newGraph(target.id, c.kind, old.name, old.yAxis.title, old.styleName && old.styleName in STYLES ? (old.styleName as StyleName) : undefined)), id: old.id, title: old.title };
+    } else g = sized(target, newGraph(target.id, c.kind, `Graph ${project.graphs.length + 1}`));
     update((p) => ({
       ...p,
       tables: reuse ? p.tables : [...p.tables, target],
@@ -632,7 +656,7 @@ export function App() {
         { id: "brackets", label: currentGraph.showBrackets ? "Hide significance brackets" : "Show significance brackets", hint: "asterisks stars p value", run: () => ug((g) => ({ ...g, showBrackets: !g.showBrackets })) },
         { id: "sep", label: currentGraph.controlSeparator ? "Hide control separator line" : "Show control separator line", hint: "vertical line control", run: () => ug((g) => ({ ...g, controlSeparator: !g.controlSeparator })) },
         { id: "points", label: currentGraph.showPoints ? "Hide individual points" : "Show individual points", hint: "dots", run: () => ug((g) => ({ ...g, showPoints: !g.showPoints })) },
-        { id: "selall", label: "Select all groups", hint: "color", run: () => setSelectedSeries(currentGraph && currentTable ? (currentTable.kind === "column" ? currentTable.columns.map((x) => x.id) : currentTable.datasets.map((x) => x.id)) : []) },
+        { id: "selall", label: "Select all groups", hint: "color", run: () => setSelectedSeries(currentGraph && currentTable ? seriesIds(currentTable) : []) },
       );
       for (const e of [["SD", "Mean ± SD"], ["SEM", "Mean ± SEM"], ["CI95", "Mean with 95% CI"], ["none", "No error bars"]] as const)
         c.push({ id: `err-${e[0]}`, label: `Error bars: ${e[1]}`, hint: "error bars", run: () => ug((g) => ({ ...g, errorBars: e[0] })) });
@@ -641,7 +665,7 @@ export function App() {
         if (currentTable) c.push({ id: `kind-${t.kind}`, label: `Graph type: ${t.name.toLowerCase()}`, hint: currentTable.kind === t.table ? "change" : "change convert table", run: () => pickKind(t.kind, currentTable, currentGraph.id) });
       for (const n of Object.keys(STYLES) as StyleName[]) {
         const st = STYLES[n];
-        c.push({ id: `style-${n}`, label: `Style: ${st.label}`, hint: "journal preset font size", run: () => ug((g) => ({ ...g, styleName: n, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: (g.kind === "xy" ? st.xy : st.column)[0], plotHeight: (g.kind === "xy" ? st.xy : st.column)[1] })) });
+        c.push({ id: `style-${n}`, label: `Style: ${st.label}`, hint: "journal preset font size", run: () => ug((g) => restyle(g, n, currentTable)) });
       }
       for (const p of PALETTES) c.push({ id: `pal-${p.name}`, label: `Colors: ${p.name}`, hint: "palette color scheme", run: () => ug((g) => ({ ...g, palette: p.name, series: {} })) });
     }
@@ -790,7 +814,7 @@ export function App() {
         { label: currentLayout && layoutSel.length ? "Copy selection" : currentLayout ? "Copy layout" : "Copy graph", run: doCopy, shortcut: "Mod+C", disabled: !hasArt },
         { label: "Copy style", run: copyGraphStyle, shortcut: "Mod+Alt+C", disabled: !styleTargets().length },
         { label: copiedStyle ? `Paste style of “${copiedStyle.from}”` : "Paste style", run: pasteGraphStyle, shortcut: "Mod+Alt+V", disabled: !copiedStyle || !styleTargets().length },
-        { label: "Select all groups", run: () => currentTable && setSelectedSeries(currentTable.kind === "column" ? currentTable.columns.map((x) => x.id) : currentTable.datasets.map((x) => x.id)), shortcut: "Mod+A", disabled: !currentGraph },
+        { label: "Select all groups", run: () => currentTable && setSelectedSeries(seriesIds(currentTable)), shortcut: "Mod+A", disabled: !currentGraph },
         "sep",
         { label: "Rename or delete: use the list on the left", run: () => undefined, disabled: true },
       ],
@@ -839,8 +863,7 @@ export function App() {
               label: STYLES[n].label,
               checked: (currentGraph.styleName ?? "Nature") === n,
               run: () => {
-                const st = STYLES[n];
-                updateGraph(currentGraph.id)((g) => ({ ...g, styleName: n, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: (g.kind === "xy" ? st.xy : st.column)[0], plotHeight: (g.kind === "xy" ? st.xy : st.column)[1] }));
+                updateGraph(currentGraph.id)((g) => restyle(g, n, currentTable));
               },
             })),
             "sep",
@@ -851,7 +874,8 @@ export function App() {
             "sep",
             { label: "Automatic axis range", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, yAxis: { ...g.yAxis, min: null, max: null }, xAxis: { ...g.xAxis, min: null, max: null } })) },
             { label: "Line after the control group", checked: currentGraph.controlSeparator, run: () => updateGraph(currentGraph.id)((g) => ({ ...g, controlSeparator: !g.controlSeparator })), disabled: !(currentTable?.kind === "column" && currentTable.controlId) },
-            { label: "Show individual points", checked: currentGraph.showPoints || currentGraph.kind === "scatter", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, showPoints: !g.showPoints })), disabled: currentGraph.kind === "scatter" || currentGraph.kind === "heatmap" },
+            { label: "Show legend", checked: showsLegend, run: () => updateGraph(currentGraph.id)((g) => ({ ...g, legend: { ...DEFAULT_LEGEND, ...g.legend, show: !showsLegend } })), disabled: currentGraph.kind === "heatmap" },
+            { label: "Show individual points", checked: currentGraph.showPoints || baseKind(currentGraph.kind) === "scatter", run: () => updateGraph(currentGraph.id)((g) => ({ ...g, showPoints: !g.showPoints })), disabled: baseKind(currentGraph.kind) === "scatter" || currentGraph.kind === "heatmap" },
           ]
         : [{ label: "Select a graph to format it", run: () => undefined, disabled: true }],
     },
@@ -991,7 +1015,7 @@ export function App() {
               <ul className="families">
                 {project.tables.map((t) => (
                   <Fragment key={t.id}>
-                    {navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥")}
+                    {navItem({ type: "table", id: t.id }, t.name, TABLE_ICON[t.kind])}
                     {project.analyses.filter((a) => a.tableId === t.id).map((a) => navItem({ type: "analysis", id: a.id }, a.name, "Σ", true))}
                     {project.graphs.filter((g) => g.tableId === t.id).map((g) => navItem({ type: "graph", id: g.id }, g.name, "◫", true))}
                   </Fragment>
@@ -1002,7 +1026,7 @@ export function App() {
             <>
               {navHead("Data tables", <>{navModeMenu}{addButton("New data table", () => setStart("table"))}</>)}
               <ul>
-                {project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, t.kind === "xy" ? "XY" : "▥"))}
+                {project.tables.map((t) => navItem({ type: "table", id: t.id }, t.name, TABLE_ICON[t.kind]))}
               </ul>
               {navHead("Analysis", addButton("New analysis", () => currentTable && setAnalyzeFor(currentTable.id), !currentTable))}
               <ul>

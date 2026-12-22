@@ -10,6 +10,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { parseDelimited, toNumber } from "./csvimport";
 import { columnKey, xyKey } from "./exclusions";
+import { fitGroupedWidth } from "./grouped";
 import { newAnalysis, newGraph, uid } from "./templates";
 import type { Analysis, Cell, ColumnTable, DataTable, Exclusion, GraphSpec, XYTable } from "./model";
 
@@ -222,24 +223,14 @@ function gridToTables(g: Grid, warnings: string[]): DataTable[] {
     return [{ id: uid("t"), kind: "column", name: g.title, columns, ...(titles && g.kind !== "column" ? { rowNames: titles } : {}), ...(excluded.length ? { excluded } : {}) }];
   }
 
-  // Grouped table with replicates: one column per (row, data set), named "Row: Data set".
-  note("Graphling has no grouped tables yet, so each row and data set became its own column.");
-  for (let r = 0; r < n; r++) {
-    for (const s of sets) {
-      const id = uid("c");
-      const values: Cell[] = [];
-      s.subs.forEach((sub) => {
-        const v = sub.values[r] ?? null;
-        if (v === null) return;
-        if (sub.excluded[r]) excluded.push({ key: columnKey(id, values.length), reason: "Excluded in Prism", at });
-        values.push(v);
-      });
-      if (!values.length) continue;
-      const rowName = titles?.[r]?.trim() || `Row ${r + 1}`;
-      columns.push({ id, name: sets.length > 1 ? `${rowName}: ${s.title}` : rowName, values });
-    }
-  }
-  return [{ id: uid("t"), kind: "column", name: g.title, columns, ...(excluded.length ? { excluded } : {}) }];
+  // Grouped table with replicates: rows are categories, data sets are the groups in the legend.
+  const R = Math.max(1, ...sets.map((s) => s.subs.length));
+  const datasets = sets.map((s, si) => {
+    const id = uid("d");
+    s.subs.forEach((sub, k) => sub.excluded.forEach((ex, r) => ex && excluded.push({ key: xyKey(id, k, r), reason: "Excluded in Prism", at })));
+    return { id, name: s.title || `Group ${String.fromCharCode(65 + si)}`, values: Array.from({ length: R }, (_, k) => pad(s.subs[k]?.values ?? [], n, null as Cell)) };
+  });
+  return [{ id: uid("t"), kind: "grouped", name: g.title, rowNames: titles ?? [], replicates: R, datasets, ...(excluded.length ? { excluded } : {}) }];
 }
 
 /** Reads one Prism cell. Prism marks excluded values with an attribute or a trailing asterisk. */
@@ -419,7 +410,7 @@ export function importPrism(bytes: Uint8Array): PrismImport {
     const setUids = (Array.isArray(table.dataSets) ? table.dataSets : []).filter((u): u is string => typeof u === "string");
     // Data sets map to groups one to one in column and XY tables; otherwise to the whole table.
     const t0 = made[0];
-    if (t0) setUids.forEach((u, i) => fromSet.set(u, { table: t0, index: (t0.kind === "xy" ? t0.datasets.length : t0.columns.length) === setUids.length ? i : -1 }));
+    if (t0) setUids.forEach((u, i) => fromSet.set(u, { table: t0, index: (t0.kind === "column" ? t0.columns.length : t0.datasets.length) === setUids.length ? i : -1 }));
   }
   if (!tables.length) warnings.push("No data tables could be read from this .prism file. Saving it from Prism as .pzfx and opening that usually works.");
 
@@ -443,8 +434,9 @@ export function importPrism(bytes: Uint8Array): PrismImport {
       continue;
     }
     const t = target.table;
-    const kind = t.kind === "xy" ? "xy" : t.columns.every((c) => c.values.filter((v) => v !== null).length <= 1) ? "bar" : "scatter";
-    graphs.push(newGraph(t.id, kind, title));
+    const kind = t.kind === "xy" ? "xy" : t.kind === "grouped" ? "groupedDot" : t.columns.every((c) => c.values.filter((v) => v !== null).length <= 1) ? "bar" : "scatter";
+    const g = newGraph(t.id, kind, title);
+    graphs.push(t.kind === "grouped" ? fitGroupedWidth(g, t) : g);
   }
   if (graphs.length)
     warnings.push(`${graphs.length} graph${graphs.length === 1 ? "" : "s"} recreated with Prism's titles and data in Graphling's default style. Prism keeps graph formatting (graph type, colours, axis ranges, text boxes) in an undocumented binary format, so it is not imported.`);

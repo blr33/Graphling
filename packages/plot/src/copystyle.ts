@@ -8,7 +8,7 @@ type AxisStyle = Pick<AxisSpec, "scale" | "tickFormat" | "minorTicks" | "tickLen
 
 export interface CopiedStyle {
   from: string;
-  look: Pick<GraphSpec, "plotWidth" | "plotHeight" | "errorBars" | "barWidth" | "showPoints" | "symbolSize" | "lineWidth" | "fontSize" | "palette" | "styleName" | "controlSeparator" | "showBrackets" | "valueLabels" | "separator" | "heatmap">;
+  look: Pick<GraphSpec, "plotWidth" | "plotHeight" | "errorBars" | "barWidth" | "showPoints" | "symbolSize" | "lineWidth" | "fontSize" | "palette" | "styleName" | "controlSeparator" | "showBrackets" | "valueLabels" | "separator" | "heatmap" | "legend">;
   xAxis: AxisStyle;
   yAxis: AxisStyle;
   /** Group formats in drawing order, applied to the target's groups by position. */
@@ -38,6 +38,7 @@ export function copyStyle(g: GraphSpec, table: DataTable | undefined): CopiedSty
       valueLabels: g.valueLabels,
       separator: g.separator,
       heatmap: g.heatmap,
+      legend: g.legend,
     },
     xAxis: axisStyle(g.xAxis),
     yAxis: axisStyle(g.yAxis),

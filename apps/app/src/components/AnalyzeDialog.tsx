@@ -1,12 +1,12 @@
 import { useState } from "react";
-import type { Analysis, AnalysisType, DataTable } from "@graphling/plot";
-import { COLUMN_ANALYSES, CURVE_MODEL_LIST, XY_ANALYSES } from "../analysis";
+import { groupedCells, type Analysis, type AnalysisType, type DataTable } from "@graphling/plot";
+import { COLUMN_ANALYSES, CURVE_MODEL_LIST, GROUPED_ANALYSES, XY_ANALYSES } from "../analysis";
 
 export function AnalyzeDialog(props: { table: DataTable; onRun: (type: AnalysisType, name: string, options: Analysis["options"]) => void; onClose: () => void }) {
   const { table } = props;
-  const choices = table.kind === "column" ? COLUMN_ANALYSES : XY_ANALYSES;
-  const [type, setType] = useState<AnalysisType>(table.kind === "column" ? (table.columns.length > 2 ? "anova" : "ttest") : "fourpl");
-  const cols = table.kind === "column" ? table.columns : [];
+  const choices = table.kind === "column" ? COLUMN_ANALYSES : table.kind === "grouped" ? GROUPED_ANALYSES : XY_ANALYSES;
+  const [type, setType] = useState<AnalysisType>(table.kind === "column" ? (table.columns.length > 2 ? "anova" : "ttest") : table.kind === "grouped" ? "ttest" : "fourpl");
+  const cols = table.kind === "column" ? table.columns : table.kind === "grouped" ? groupedCells(table).columns : [];
   const [a, setA] = useState(cols[0]?.id ?? "");
   const [b, setB] = useState(cols[1]?.id ?? "");
   const [kind, setKind] = useState<"unpaired" | "welch" | "paired">("unpaired");

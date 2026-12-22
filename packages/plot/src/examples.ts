@@ -5,12 +5,13 @@
 // layouts follow conventions seen in recent papers: mean ± s.d., every replicate
 // shown as a point, and multiplicity-adjusted P values as asterisks.
 
-import type { Analysis, ColumnTable, GraphSpec, XYTable } from "./model";
+import type { Analysis, ColumnTable, GraphSpec, GroupedTable, XYTable } from "./model";
 import { DEFAULT_STYLE, type StyleName } from "./style";
+import { fitGroupedWidth } from "./grouped";
 import { newAnalysis, newGraph, uid } from "./templates";
 
 export interface ExampleBundle {
-  tables: (ColumnTable | XYTable)[];
+  tables: (ColumnTable | XYTable | GroupedTable)[];
   analyses: Analysis[];
   graphs: GraphSpec[];
 }
@@ -203,6 +204,26 @@ export const EXAMPLES: Example[] = [
       g.heatmap = { ...g.heatmap!, second: "pctCol", decimals: 0 };
       g.palette = "Yellow-green-blue";
       g.panelLabel = "g";
+      return { tables: [t], analyses: [], graphs: [g] };
+    },
+  },
+  {
+    id: "grouped-genotype",
+    title: "Response by genotype and treatment (grouped)",
+    description: "Three genotypes side by side under each of three treatments, five replicates each. Every value is a point, mean ± s.d., and a legend names the genotypes.",
+    build: (style) => {
+      const r = rng(97);
+      const sets: [string, number[]][] = [["Wild type", [1, 3.2, 4.6]], ["Heterozygote", [1.05, 2.3, 3.1]], ["Knockout", [0.95, 1.2, 1.5]]];
+      const t: GroupedTable = {
+        id: uid("t"),
+        kind: "grouped",
+        name: "Response by genotype",
+        rowNames: ["Vehicle", "Drug A", "Drug B"],
+        replicates: 5,
+        datasets: sets.map(([name, means]) => ({ id: uid("d"), name, values: Array.from({ length: 5 }, () => means.map((m) => round(r.normal(m, 0.1 + m * 0.08), 2))) })),
+      };
+      const g = fitGroupedWidth(newGraph(t.id, "groupedDot", "Response by genotype", "Fold induction", style), t);
+      g.panelLabel = "h";
       return { tables: [t], analyses: [], graphs: [g] };
     },
   },

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, hiddenByLog, isCallout, isOpenShape, suggestGap, uid, type AxisGap, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type ScaleName, type SeriesFormat, type TickFormat } from "@graphling/plot";
+import { baseKind, DEFAULT_LEGEND, type LegendOptions, DEFAULT_SEPARATOR, DEFAULT_VALUE_LABELS, hiddenByLog, isCallout, isOpenShape, suggestGap, uid, type AxisGap, type Annotation, type AxisSpec, type DataTable, type GraphSpec, type LineDash, type RefLine, type ScaleName, type SeriesFormat, type TickFormat } from "@graphling/plot";
 import { NumField } from "./FormatPanel";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
@@ -98,7 +98,7 @@ export function AxisOptions(props: { spec: GraphSpec; table: DataTable; axis: "x
   const key = axis === "y" ? "yAxis" : "xAxis";
   const ax: AxisSpec = spec[key];
   const set = (patch: Partial<AxisSpec>, c?: string) => update((g) => ({ ...g, [key]: { ...g[key], ...patch } }), c);
-  const categorical = axis === "x" && props.table.kind === "column";
+  const categorical = axis === "x" && props.table.kind !== "xy";
   const refs = ax.refLines ?? [];
   const setRef = (id: string, patch: Partial<RefLine>, c?: string) => set({ refLines: refs.map((r) => (r.id === id ? { ...r, ...patch } : r)) }, c);
   return (
@@ -313,7 +313,7 @@ export function AnnotationOptions(props: { a: Annotation; onChange: (patch: Part
 }
 
 export function GroupOptions(props: { spec: GraphSpec; ids: string[]; names: string[]; id: string; color: string; update: GraphUpdate }) {
-  const pointDefault = props.spec.kind === "scatter" ? props.color : "#ffffff";
+  const pointDefault = baseKind(props.spec.kind) === "scatter" ? props.color : "#ffffff";
   const { spec, id, update } = props;
   const setFor = (targets: string[], patch: SeriesFormat, c?: string) =>
     update((g) => {
@@ -376,7 +376,7 @@ export function ValueLabelOptions(props: { spec: GraphSpec; update: GraphUpdate 
   return (
     <div className="value-labels">
       <label className="check">
-        <input type="checkbox" checked={vl.show} onChange={(e) => set({ show: e.target.checked })} /> Show values above {props.spec.kind === "bar" ? "bars" : "groups"} ({props.spec.kind === "box" || props.spec.kind === "violin" ? "median" : "mean"})
+        <input type="checkbox" checked={vl.show} onChange={(e) => set({ show: e.target.checked })} /> Show values above {baseKind(props.spec.kind) === "bar" ? "bars" : "groups"} ({props.spec.kind === "box" || props.spec.kind === "violin" ? "median" : "mean"})
       </label>
       {vl.show && (
         <>
@@ -392,6 +392,58 @@ export function ValueLabelOptions(props: { spec: GraphSpec; update: GraphUpdate 
         </>
       )}
     </div>
+  );
+}
+
+const LEGEND_PLACES = [["right", "Beside"], ["top", "Above"]] as const;
+
+/** The legend: shown or hidden, and where. `byDefault` is whether this graph shows one until told otherwise. */
+export function LegendSettings(props: { spec: GraphSpec; byDefault: boolean; update: GraphUpdate }) {
+  const l = { ...DEFAULT_LEGEND, ...props.spec.legend };
+  const show = l.show ?? props.byDefault;
+  const set = (p: Partial<LegendOptions>) => props.update((g) => ({ ...g, legend: { ...DEFAULT_LEGEND, ...g.legend, ...p } }));
+  return (
+    <div className="legend-settings">
+      <label className="check"><input type="checkbox" checked={show} onChange={(e) => set({ show: e.target.checked })} /> Show legend</label>
+      {show && (
+        <>
+          <div className="seg small" role="group" aria-label="Legend position">
+            {LEGEND_PLACES.map(([v, label]) => (
+              <button key={v} className={l.position === v ? "on" : ""} onClick={() => set({ position: v, x: undefined, y: undefined })}>{label}</button>
+            ))}
+          </div>
+          <p className="note">Or drag the legend anywhere on the graph. Names come from the data table.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The legend's own card: colour and symbol of every group in one place, then where the legend sits. */
+export function LegendCard(props: { spec: GraphSpec; groups: { id: string; name: string; color: string }[]; byDefault: boolean; update: GraphUpdate }) {
+  const set = (id: string, patch: SeriesFormat, c?: string) => props.update((g) => ({ ...g, series: { ...g.series, [id]: { ...g.series[id], ...patch } } }), c);
+  const points = props.spec.kind === "xy" || baseKind(props.spec.kind) === "scatter" || props.spec.showPoints;
+  return (
+    <>
+      <div className="legend-rows">
+        {props.groups.map((g) => (
+          <div key={g.id} className="color-row">
+            <input type="color" value={g.color} aria-label={`Colour of ${g.name}`} onChange={(e) => set(g.id, { color: e.target.value }, `${g.id}-gcolor`)} />
+            <span className="legend-name">{g.name}</span>
+            {points && (
+              <select aria-label={`Symbol of ${g.name}`} value={props.spec.series[g.id]?.symbol ?? ""} onChange={(e) => set(g.id, { symbol: (e.target.value || undefined) as SeriesFormat["symbol"] })}>
+                <option value="">Default</option>
+                <option value="circle">Circle</option>
+                <option value="square">Square</option>
+                <option value="triangle">Triangle</option>
+                <option value="diamond">Diamond</option>
+              </select>
+            )}
+          </div>
+        ))}
+      </div>
+      <LegendSettings spec={props.spec} byDefault={props.byDefault} update={props.update} />
+    </>
   );
 }
 

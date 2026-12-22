@@ -15,5 +15,6 @@ export * from "./units";
 export * from "./size";
 export * from "./copystyle";
 export * from "./colorvision";
+export * from "./grouped";
 export * from "./convert";
 export * from "./shapes";

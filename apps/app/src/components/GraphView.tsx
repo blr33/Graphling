@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { journalIssues, presetName, ptToMm, PT_PER_MM as MM, renderGraph, resizeGraph, seriesColor, uid, type Annotation, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
+import { baseKind, journalIssues, presetName, ptToMm, PT_PER_MM as MM, renderGraph, resizeGraph, seriesColor, seriesIds, uid, type Annotation, type Bracket, type DataTable, type FitCurve, type GraphSpec } from "@graphling/plot";
 import { AnnotationHandles, annotationTitle, makeAnnotation, moveAnnotation, type InsertKind } from "./AnnotationHandles";
 import { round1, startDrag } from "./drag";
 import { NumField } from "./FormatPanel";
 import { InsertTools } from "./InsertTools";
 import { SizeLine } from "./SizeLine";
-import { AnnotationOptions, AxisOptions, GroupOptions, Popover, SeparatorOptions, TitleOptions } from "./ObjectOptions";
+import { AnnotationOptions, AxisOptions, GroupOptions, LegendCard, Popover, SeparatorOptions, TitleOptions } from "./ObjectOptions";
 
-type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string } | { kind: "width" } | { kind: "separator" });
+type Pop = { at: { x: number; y: number } } & ({ kind: "axis"; axis: "x" | "y" } | { kind: "group"; id: string } | { kind: "title" } | { kind: "ann"; id: string } | { kind: "width" } | { kind: "separator" } | { kind: "legend" });
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -35,7 +35,9 @@ export function GraphView(p: Props) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [pop, setPop] = useState<Pop | null>(null);
   const [selAnn, setSelAnn] = useState<string[]>([]);
-  const allIds = layout.groups.map((g) => g.seriesId);
+  // On a grouped graph each group is drawn once per category.
+  const allIds = [...new Set(layout.groups.map((g) => g.seriesId))];
+  const kind = baseKind(spec.kind);
   const anns = spec.annotations ?? [];
   const setAnns = (fn: (a: Annotation[]) => Annotation[], c?: string) => p.update((g) => ({ ...g, annotations: fn(g.annotations ?? []) }), c);
   useEffect(() => {
@@ -140,7 +142,7 @@ export function GraphView(p: Props) {
 
   const plot = layout.plot;
   const groupName = (id: string) => (table.kind === "column" ? table.columns.find((c) => c.id === id)?.name : table.datasets.find((d) => d.id === id)?.name) ?? "";
-  const columnGraph = table.kind === "column";
+  const columnGraph = table.kind !== "xy";
   const showHandles = hover || dragging !== null;
 
   // Dragging any bar's edge sets one shared width, so every bar changes together.
@@ -219,8 +221,8 @@ export function GraphView(p: Props) {
         <div className="graph-overlay">
           {layout.groups
             .filter((g) => p.selected.includes(g.seriesId))
-            .map((g) => (
-              <div key={g.seriesId} className="sel-box" style={{ left: (g.bounds.x - 3) * k, top: (g.bounds.y - 3) * k, width: (g.bounds.w + 6) * k, height: (g.bounds.h + 6) * k }} />
+            .map((g, i) => (
+              <div key={`${g.seriesId}-${i}`} className="sel-box" style={{ left: (g.bounds.x - 3) * k, top: (g.bounds.y - 3) * k, width: (g.bounds.w + 6) * k, height: (g.bounds.h + 6) * k }} />
             ))}
           <div className="axis-grab y" title="Drag to rescale the Y axis. Double-click for options." style={{ left: layout.yAxis.region.x * k, top: plot.y * k, width: (plot.x - layout.yAxis.region.x + 4) * k, height: plot.h * k }} onPointerDown={yAxisDrag} onDoubleClick={openAxis("y")} />
           {layout.xAxis && (
@@ -232,9 +234,9 @@ export function GraphView(p: Props) {
           {columnGraph &&
             spec.kind !== "heatmap" &&
             showHandles &&
-            layout.groups.map((g) => (
+            layout.groups.map((g, i) => (
               <div
-                key={g.seriesId}
+                key={`${g.seriesId}-${i}`}
                 className={`bar-handle ${dragging === "bar" ? "active" : ""}`}
                 title="Drag to change the width of every bar. Double-click to type a width."
                 style={{ left: (g.cx + g.halfWidth) * k - 5, top: (g.bounds.y + g.bounds.h / 2) * k - 10 }}
@@ -285,6 +287,19 @@ export function GraphView(p: Props) {
               onDoubleClick={(e) => (e.stopPropagation(), setPop({ kind: "title", at: { x: e.clientX, y: e.clientY } }))}
             />
           )}
+          {layout.legend && (
+            <div
+              className="title-grab legend-grab"
+              title="Drag to move the legend. Double-click for colours, symbols and position."
+              style={{ left: (layout.legend.x - 2) * k, top: (layout.legend.y - 2) * k, width: (layout.legend.w + 4) * k, height: (layout.legend.h + 4) * k }}
+              onPointerDown={(e) => {
+                // Measured from the plot, so the legend stays put if the margins around the plot change.
+                const from = { x: layout.legend!.x - plot.x, y: layout.legend!.y - plot.y };
+                startDrag(e, toPt, (pt, s0) => p.update((g) => ({ ...g, legend: { ...g.legend, position: "free", x: round1(from.x + pt.x - s0.x), y: round1(from.y + pt.y - s0.y) } }), "legend-move"));
+              }}
+              onDoubleClick={(e) => (e.stopPropagation(), setPop({ kind: "legend", at: { x: e.clientX, y: e.clientY } }))}
+            />
+          )}
           <AnnotationHandles
             annotations={anns}
             bounds={layout.annotations}
@@ -315,12 +330,15 @@ export function GraphView(p: Props) {
       {pop && (
         <Popover
           at={pop.at}
-          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : pop.kind === "separator" ? "Control separator" : pop.kind === "width" ? (spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width") : annotationTitle(anns.find((a) => a.id === pop.id))}
+          title={pop.kind === "axis" ? `${pop.axis.toUpperCase()} axis` : pop.kind === "group" ? `Group: ${groupName(pop.id)}` : pop.kind === "title" ? "Title" : pop.kind === "separator" ? "Control separator" : pop.kind === "legend" ? "Legend" : pop.kind === "width" ? (kind === "scatter" ? "Mean line width" : kind === "violin" ? "Violin width" : kind === "box" ? "Box width" : "Bar width") : annotationTitle(anns.find((a) => a.id === pop.id))}
           onClose={() => setPop(null)}
         >
           {pop.kind === "axis" && <AxisOptions spec={spec} table={table} axis={pop.axis} update={p.update} />}
           {pop.kind === "title" && <TitleOptions spec={spec} update={p.update} />}
           {pop.kind === "separator" && <SeparatorOptions spec={spec} update={p.update} />}
+          {pop.kind === "legend" && (
+            <LegendCard spec={spec} byDefault={table.kind !== "column"} update={p.update} groups={seriesIds(table).map((id, i, all) => ({ id, name: groupName(id), color: seriesColor(spec.palette, i, all.length, spec.series[id]?.color) }))} />
+          )}
           {pop.kind === "width" && <WidthOptions spec={spec} slot={layout.slot} update={p.update} />}
           {pop.kind === "group" && (
             <GroupOptions spec={spec} ids={allIds} names={allIds.map(groupName)} id={pop.id} color={seriesColor(spec.palette, Math.max(0, allIds.indexOf(pop.id)), allIds.length, spec.series[pop.id]?.color)} update={p.update} />

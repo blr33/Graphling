@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { IconMenu } from "./IconMenu";
 import { GRAPH_TYPES, GraphThumb, typeName } from "./GraphTypes";
-import { LogOptions, SCALES, SeparatorOptions, ValueLabelOptions, withScale } from "./ObjectOptions";
-import { mmToPt, ptToMm, type GraphSize, COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type ScaleName, type SeriesFormat } from "@graphling/plot";
+import { LegendSettings, LogOptions, SCALES, SeparatorOptions, ValueLabelOptions, withScale } from "./ObjectOptions";
+import { baseKind, fitGroupedWidth, mmToPt, ptToMm, type GraphSize, COLORBLIND_SAFE, DEFAULT_HEATMAP, PALETTES, STYLES, type HeatmapOptions, paletteSwatches, presetName, seriesColor, type StyleName, type Analysis, type DataTable, type ErrorKind, type GraphKind, type GraphSpec, type ScaleName, type SeriesFormat } from "@graphling/plot";
 
 type GraphUpdate = (fn: (g: GraphSpec) => GraphSpec, coalesce?: string) => void;
 
@@ -62,11 +62,13 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
       for (const id of targets) series[id] = { ...series[id], ...patch };
       return { ...g, series };
     }, key);
-  const isColumn = table.kind === "column";
+  /** Categories along X, as on every graph except XY. */
+  const isColumn = table.kind !== "xy";
+  const kind = baseKind(spec.kind);
   const heat = spec.kind === "heatmap";
   const hm = { ...DEFAULT_HEATMAP, ...spec.heatmap };
   const setHm = (patch: Partial<HeatmapOptions>) => update((g) => ({ ...g, heatmap: { ...DEFAULT_HEATMAP, ...g.heatmap, ...patch } }));
-  const tableAnalyses = props.analyses.filter((a) => a.tableId === table.id && (isColumn ? ["ttest", "mannwhitney", "anova"].includes(a.type) : ["linear", "fourpl"].includes(a.type)));
+  const tableAnalyses = props.analyses.filter((a) => a.tableId === table.id && (table.kind === "grouped" ? ["ttest", "mannwhitney"] : isColumn ? ["ttest", "mannwhitney", "anova"].includes(a.type) : ["linear", "fourpl"].includes(a.type)));
 
   return (
     <aside className="format">
@@ -126,8 +128,11 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
           onChange={(e) => {
             const name = e.target.value as StyleName;
             const st = STYLES[name];
-            const [w, h] = spec.kind === "xy" ? st.xy : st.column;
-            update((g) => ({ ...g, styleName: name, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: w, plotHeight: h }));
+            const [w, h] = table.kind === "column" ? st.column : st.xy;
+            update((g) => {
+              const next = { ...g, styleName: name, fontSize: st.fontSize, lineWidth: st.lineWidth, symbolSize: st.symbolSize, plotWidth: w, plotHeight: h };
+              return table.kind === "grouped" ? fitGroupedWidth(next, table) : next;
+            });
           }}
         >
           {(Object.keys(STYLES) as StyleName[]).map((n) => (
@@ -177,7 +182,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
         </div>
         {isColumn && !heat && (
           <div className="color-row">
-            <input type="color" value={spec.series[targets[0]]?.pointColor ?? (spec.kind === "scatter" ? currentColor : "#ffffff")} onChange={(e) => setSeries({ pointColor: e.target.value }, "pcolor")} aria-label="Point colour" />
+            <input type="color" value={spec.series[targets[0]]?.pointColor ?? (kind === "scatter" ? currentColor : "#ffffff")} onChange={(e) => setSeries({ pointColor: e.target.value }, "pcolor")} aria-label="Point colour" />
             <span>Point colour{targets.some((t) => spec.series[t]?.pointColor) && <> · <button className="link" onClick={() => setSeries({ pointColor: undefined }, "pcolor-reset")}>default</button></>}</span>
           </div>
         )}
@@ -250,7 +255,7 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
         <p className="note">Printed size. Resizing never changes text size.</p>
         {isColumn && !heat && (
           <label className="field wide">
-            <span>{spec.kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width"}: {Math.round(spec.barWidth * 100)}%</span>
+            <span>{kind === "scatter" ? "Mean line width" : spec.kind === "violin" ? "Violin width" : spec.kind === "box" ? "Box width" : "Bar width"}: {Math.round(spec.barWidth * 100)}%</span>
             <input type="range" min={10} max={100} value={Math.round(spec.barWidth * 100)} onChange={(e) => update((g) => ({ ...g, barWidth: Number(e.target.value) / 100 }), "barWidth")} />
           </label>
         )}
@@ -259,17 +264,28 @@ export function FormatPanel(props: { spec: GraphSpec; table: DataTable; analyses
       {isColumn && !heat && (
         <section>
           <h4>Groups</h4>
-          {spec.kind !== "scatter" && (
+          {kind !== "scatter" && (
             <label className="check">
               <input type="checkbox" checked={spec.showPoints} onChange={(e) => update((g) => ({ ...g, showPoints: e.target.checked }))} /> Show individual points
             </label>
           )}
-          <label className="check" title={table.kind === "column" && !table.controlId ? "Mark a control column in the data table first." : ""}>
-            <input type="checkbox" disabled={table.kind === "column" && !table.controlId} checked={spec.controlSeparator} onChange={(e) => update((g) => ({ ...g, controlSeparator: e.target.checked }))} /> Line after the control group
-          </label>
-          {table.kind === "column" && !table.controlId && <p className="note">Tick “Control” above a column in the data table to enable this.</p>}
-          {spec.controlSeparator && <SeparatorOptions spec={spec} update={update} />}
+          {table.kind === "column" && (
+            <>
+              <label className="check" title={!table.controlId ? "Mark a control column in the data table first." : ""}>
+                <input type="checkbox" disabled={!table.controlId} checked={spec.controlSeparator} onChange={(e) => update((g) => ({ ...g, controlSeparator: e.target.checked }))} /> Line after the control group
+              </label>
+              {!table.controlId && <p className="note">Tick “Control” above a column in the data table to enable this.</p>}
+              {spec.controlSeparator && <SeparatorOptions spec={spec} update={update} />}
+            </>
+          )}
           <ValueLabelOptions spec={spec} update={update} />
+        </section>
+      )}
+
+      {!heat && (
+        <section>
+          <h4>Legend</h4>
+          <LegendSettings spec={spec} byDefault={table.kind !== "column" && ids.length > 1} update={update} />
         </section>
       )}
 

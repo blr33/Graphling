@@ -38,6 +38,12 @@ export function resizeGraph(spec: GraphSpec, table: DataTable, extras: RenderExt
     next = { ...next, plotWidth: side(next.plotWidth + dw, next.plotWidth), plotHeight: side(next.plotHeight + dh, next.plotHeight) };
     after = renderGraph(next, table, extras).layout;
   }
+  const l = spec.legend;
+  if (l?.position === "free" && l.x !== undefined && l.y !== undefined) {
+    // A dragged legend keeps its distance to the nearer side of the plot.
+    const { w, h } = before.plot;
+    next = { ...next, legend: { ...l, x: l.x > w / 2 ? l.x + after.plot.w - w : l.x, y: l.y > h / 2 ? l.y + after.plot.h - h : l.y } };
+  }
   if (!spec.annotations?.length) return next;
   return { ...next, annotations: spec.annotations.map((a) => moveWithPlot(a, before.plot, after.plot)) };
 }

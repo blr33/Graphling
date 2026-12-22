@@ -1,6 +1,6 @@
 // Excluding values without deleting them.
 
-import type { ColumnTable, DataTable, Exclusion, XYTable } from "./model";
+import type { ColumnTable, DataTable, Exclusion, GroupedTable, XYTable } from "./model";
 
 export const columnKey = (columnId: string, row: number) => `${columnId}:${row}`;
 export const xyKey = (datasetId: string, replicate: number, row: number) => `${datasetId}:${replicate}:${row}`;
@@ -28,7 +28,7 @@ export function withoutExcluded<T extends DataTable>(table: T): T {
     const t = table as ColumnTable;
     return { ...t, columns: t.columns.map((c) => ({ ...c, values: c.values.map((v, r) => (keys.has(columnKey(c.id, r)) ? null : v)) })) } as T;
   }
-  const t = table as XYTable;
+  const t = table as XYTable | GroupedTable;
   return {
     ...t,
     datasets: t.datasets.map((d) => ({ ...d, values: d.values.map((sub, k) => sub.map((v, r) => (keys.has(xyKey(d.id, k, r)) ? null : v))) })),
@@ -46,5 +46,6 @@ export function describeExclusion(table: DataTable, key: string): { where: strin
   const d = table.datasets.find((x) => x.id === parts[0]);
   const k = Number(parts[1]);
   const r = Number(parts[2]);
-  return { where: `${d?.name ?? "deleted data set"} Y${k + 1}, row ${r + 1}`, value: d?.values[k]?.[r] ?? null };
+  const row = table.kind === "grouped" && table.rowNames[r]?.trim() ? table.rowNames[r].trim() : `row ${r + 1}`;
+  return { where: `${d?.name ?? "deleted data set"} Y${k + 1}, ${row}`, value: d?.values[k]?.[r] ?? null };
 }

@@ -7,7 +7,7 @@ export type Cell = number | null;
 /**
  * A value left out of graphs and analyses without deleting it. The value stays in the
  * table (shown struck through) and the record keeps when and why it was excluded.
- * key: "columnId:row" in column tables, "datasetId:replicate:row" in XY tables.
+ * key: "columnId:row" in column tables, "datasetId:replicate:row" in XY and grouped tables.
  */
 export interface Exclusion {
   key: string;
@@ -45,8 +45,15 @@ export interface TableDerivation {
  * XY to column: "datasetsAsGroups" (one group per data set), "xAsGroups" (one group per X value),
  * "xAsRows" (row titles from X, one column per data set, replicate means in the cells).
  * Column to XY: "groupsAsX" (each group is one X position), "columnsAsDatasets" (each group is a data set, X = row number).
+ * Column to grouped: "rowsAsCategories" (row titles along X, columns in the legend), "splitFirst" and "splitLast"
+ * (names such as "WT drug" split in two, with the first or last part along X), "oneCategory" (all groups side by side).
+ * XY to grouped: "xAsCategories" (each X value is a category).
+ * Grouped to column: "cellsAsGroups" (one group per cell), "datasetsAsGroups" and "xAsRows" as for XY.
+ * Grouped to XY: "rowsAsX" (row titles as X if they are numbers, else 1, 2, 3).
  */
-export type ConvertLayout = "datasetsAsGroups" | "xAsGroups" | "xAsRows" | "groupsAsX" | "columnsAsDatasets";
+export type ConvertLayout =
+  | "datasetsAsGroups" | "xAsGroups" | "xAsRows" | "groupsAsX" | "columnsAsDatasets"
+  | "rowsAsCategories" | "splitFirst" | "splitLast" | "oneCategory" | "xAsCategories" | "cellsAsGroups" | "rowsAsX";
 
 export interface XYTable {
   id: string;
@@ -57,6 +64,23 @@ export interface XYTable {
   /** Number of replicate Y values per data set and row. */
   replicates: number;
   /** Each data set holds `replicates` sub-columns of Y values, aligned with x. */
+  datasets: { id: string; name: string; values: Cell[][] }[];
+  /** Values left out of graphs and analyses (kept in the table). */
+  excluded?: Exclusion[];
+  import?: TableImport;
+  derived?: TableDerivation;
+}
+
+/** Two grouping variables: rows are categories along the X axis, data sets are the groups named in the legend. */
+export interface GroupedTable {
+  id: string;
+  kind: "grouped";
+  name: string;
+  /** Category names, one per row. */
+  rowNames: string[];
+  /** Number of replicate values per data set and row. */
+  replicates: number;
+  /** Each data set holds `replicates` sub-columns of values, aligned with rowNames. */
   datasets: { id: string; name: string; values: Cell[][] }[];
   /** Values left out of graphs and analyses (kept in the table). */
   excluded?: Exclusion[];
@@ -119,7 +143,7 @@ export interface ImportRecipe {
   notes?: string[];
 }
 
-export type DataTable = ColumnTable | XYTable;
+export type DataTable = ColumnTable | XYTable | GroupedTable;
 
 export type AnalysisType = "descriptive" | "ttest" | "mannwhitney" | "anova" | "linear" | "fourpl";
 
@@ -153,7 +177,9 @@ export interface Analysis {
 }
 
 export type ColumnGraphKind = "scatter" | "bar" | "box" | "violin" | "heatmap";
-export type GraphKind = ColumnGraphKind | "xy";
+/** Drawn from a grouped table: groups side by side within each category. */
+export type GroupedGraphKind = "groupedDot" | "groupedBar";
+export type GraphKind = ColumnGraphKind | GroupedGraphKind | "xy";
 export type ErrorKind = "SD" | "SEM" | "CI95" | "range" | "none";
 
 export type LineDash = "solid" | "dashed" | "dotted";
@@ -251,6 +277,19 @@ export interface ValueLabels {
 
 export const DEFAULT_VALUE_LABELS: ValueLabels = { show: false, decimals: 1, fontSize: null, angle: 0 };
 
+/** The key that names each group beside its symbol. */
+export interface LegendOptions {
+  /** Absent: shown on grouped and XY graphs with two or more data sets, hidden on column graphs. */
+  show?: boolean;
+  /** Beside the plot, above it, or at a point chosen by dragging. */
+  position: "right" | "top" | "free";
+  /** For "free": the legend's top left corner, in points from the plot's top left corner. */
+  x?: number;
+  y?: number;
+}
+
+export const DEFAULT_LEGEND: LegendOptions = { position: "right" };
+
 /** The line that separates the control group from the others. */
 export interface SeparatorStyle {
   dash: LineDash;
@@ -323,6 +362,8 @@ export interface GraphSpec {
   heatmap?: HeatmapOptions;
   /** Numbers above bars and points. */
   valueLabels?: ValueLabels;
+  /** The key naming each group. */
+  legend?: LegendOptions;
   /** Style of the control separator line. */
   separator?: SeparatorStyle;
 }

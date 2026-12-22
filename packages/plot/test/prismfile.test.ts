@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { importPrism, importPzfx, parseXml, withoutExcluded, type ColumnTable, type XYTable } from "../src";
+import { importPrism, importPzfx, parseXml, withoutExcluded, type ColumnTable, type GroupedTable, type XYTable } from "../src";
 
 const PZFX = `<?xml version="1.0" encoding="UTF-8"?>
 <GraphPadPrismFile PrismXMLVersion="5.00">
@@ -77,14 +77,12 @@ describe("Prism .pzfx files", () => {
     expect(t.columns.map((c) => [c.name, c.values])).toEqual([["WT", [1, 2.5]], ["KO", [0.2, 2.4]]]);
   });
 
-  it("splits grouped tables with replicates into one column per row and data set", () => {
-    const t = out.tables[3] as ColumnTable;
-    expect(t.columns.map((c) => [c.name, c.values])).toEqual([
-      ["Day 1: WT", [1, 2]],
-      ["Day 1: KO", [5, 6]],
-      ["Day 2: WT", [3, 4]],
-      ["Day 2: KO", [7]],
-    ]);
+  it("reads grouped tables with replicates as grouped tables", () => {
+    const t = out.tables[3] as GroupedTable;
+    expect(t.kind).toBe("grouped");
+    expect(t.rowNames).toEqual(["Day 1", "Day 2"]);
+    expect(t.replicates).toBe(2);
+    expect(t.datasets.map((d) => [d.name, d.values])).toEqual([["WT", [[1, 3], [2, 4]]], ["KO", [[5, 7], [6, null]]]]);
   });
 
   it("imports the mean of summary data, skips survival tables, and says so", () => {

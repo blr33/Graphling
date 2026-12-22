@@ -33,7 +33,7 @@ try {
   check((await page.locator(".welcome-main h2").innerText()).startsWith("Column tables"), "Column is chosen first, with a heading that describes the table");
   check((await page.locator(".format-diagram").count()) === 1, "a picture of the table layout is shown");
   check((await page.locator("select[aria-label='Journal style'] option").count()) === 4, "start screen offers Nature, Science, Cell and Classic styles");
-  await page.click(".welcome-type:has-text('Grouped')");
+  await page.click(".welcome-type:has-text('Contingency')");
   check(await page.locator("button.primary:has-text('Create')").isDisabled(), "types planned for later can be read about but not created");
   await page.click(".welcome-type:has-text('XY')");
   check((await page.locator(".format-diagram tr.sub").count()) === 1, "XY with replicates shows Y1, Y2, Y3 subcolumns");
@@ -47,7 +47,7 @@ try {
   // Full example data lives in its own gallery, in each journal style.
   await menu("File", "Open example data");
   await page.waitForSelector(".example-card");
-  check((await page.locator(".example-card").count()) === 7, "Examples gallery lists seven example datasets, including a heat map");
+  check((await page.locator(".example-card").count()) === 8, "Examples gallery lists eight example datasets, including a heat map and grouped data");
   await page.click(".examples-head button:has-text('Science')");
   await page.screenshot({ path: `${out}/2a-examples-science.png` });
   await page.click(".examples-head button:has-text('Nature')");
@@ -353,7 +353,7 @@ try {
   check(t1 === "1.0×", `fold change against the control column reads 1.0× in the control (${t1})`);
   await menu("Format", "Graph type");
   await page.waitForSelector(".gallery-card");
-  check(await page.locator(".gallery-card .graph-thumb svg").count() === 6, "graph type gallery shows a picture for each of six types");
+  check(await page.locator(".gallery-card .graph-thumb svg").count() === 8, "graph type gallery shows a picture for each of eight types");
   await page.click(".gallery-card:has-text('Violin plot')");
   await page.waitForSelector('.graph-svg [data-role="violin"]');
   check(true, "choosing Violin in the gallery redraws the graph as violins");

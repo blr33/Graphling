@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
-import { DEFAULT_HEATMAP, convertOptions, convertTable, layoutLabel, layoutNeeds, layoutsFrom, sameContent, newColumnTable, newGraph, newXYTable, renderGraph, type Cell, type ColumnTable, type ConvertLayout, type DataTable, type GraphKind, type GraphSpec, type StyleName } from "@graphling/plot";
+import { DEFAULT_HEATMAP, TABLE_WORD, aTable, convertOptions, convertTable, layoutLabel, layoutNeeds, layoutsFrom, sameContent, newColumnTable, newGraph, newGroupedTable, newXYTable, renderGraph, tableKindFor, type Cell, type ColumnTable, type ConvertLayout, type DataTable, type GraphKind, type GraphSpec, type StyleName } from "@graphling/plot";
 
 export interface GraphType {
   kind: GraphKind;
   name: string;
   blurb: string;
-  table: "column" | "xy";
+  table: DataTable["kind"];
 }
 
 /** Every graph type, in the order the gallery shows them. */
@@ -14,12 +14,14 @@ export const GRAPH_TYPES: GraphType[] = [
   { kind: "bar", name: "Bar graph", blurb: "Mean as a bar, with error bars and, optionally, each value as a point.", table: "column" },
   { kind: "box", name: "Box and whiskers", blurb: "Median, quartiles and range. Good for larger groups.", table: "column" },
   { kind: "violin", name: "Violin plot", blurb: "The shape of each group's distribution, with the median and quartiles.", table: "column" },
+  { kind: "groupedDot", name: "Grouped dot plot", blurb: "Groups side by side within each category, every value as a point, with a legend. For example, genotype by treatment.", table: "grouped" },
+  { kind: "groupedBar", name: "Grouped bar graph", blurb: "Bars side by side within each category, with each value as a point and a legend.", table: "grouped" },
   { kind: "heatmap", name: "Heat map", blurb: "A grid of coloured cells: columns across, row titles down. Each cell can show its value and a percent or fold change beneath it.", table: "column" },
   { kind: "xy", name: "XY points", blurb: "Points with error bars against a numeric X, with a fitted line or curve.", table: "xy" },
 ];
 
 /** Graph types that are planned but not built yet, listed so people know they are coming. */
-export const PLANNED_TYPES = ["Survival (Kaplan-Meier) curves", "Grouped and stacked bars", "Volcano plots", "Before-after (paired) plots", "Histograms"];
+export const PLANNED_TYPES = ["Survival (Kaplan-Meier) curves", "Stacked bars", "Volcano plots", "Before-after (paired) plots", "Histograms"];
 
 export const typeName = (k: GraphKind) => GRAPH_TYPES.find((t) => t.kind === k)?.name ?? k;
 
@@ -32,6 +34,10 @@ export function GraphThumb({ kind, style, size = 72 }: { kind: GraphKind; style?
       xy.xTitle = "";
       xy.datasets = xy.datasets.slice(0, 1);
       t = xy;
+    } else if (kind === "groupedDot" || kind === "groupedBar") {
+      const gr = newGroupedTable("t", true);
+      gr.rowNames = gr.rowNames.map(() => "\u00a0");
+      t = gr;
     } else if (kind === "heatmap") {
       const c: ColumnTable = newColumnTable("t", true);
       c.columns = c.columns.map((col, i) => ({ ...col, name: " ", values: [3, 8, 5, 1].map((v, r) => ((v + i * 3 + r * 2) % 9) + 1) }));
@@ -48,6 +54,7 @@ export function GraphThumb({ kind, style, size = 72 }: { kind: GraphKind; style?
     g.yAxis.tickLabelSize = 0.01;
     g.xAxis.tickLabelSize = 0.01;
     g.symbolSize = 2.5;
+    g.legend = { position: "right", show: false };
     if (g.heatmap) g.heatmap = { ...g.heatmap, showValues: false, showLegend: false };
     return renderGraph(g, t).svg;
   }, [kind, style]);
@@ -68,7 +75,7 @@ export function GraphGallery(props: { current?: GraphKind; table?: DataTable; on
           {GRAPH_TYPES.map((t) => {
             const ok = !tableKind || tableKind === t.table;
             return (
-              <button key={t.kind} className={`gallery-card ${props.current === t.kind ? "selected" : ""}`} onClick={() => props.onPick(t.kind)} title={ok ? "" : `Uses ${t.table === "xy" ? "an XY" : "a column"} table. Graphling will offer to make one from your data; your table stays as it is.`}>
+              <button key={t.kind} className={`gallery-card ${props.current === t.kind ? "selected" : ""}`} onClick={() => props.onPick(t.kind)} title={ok ? "" : `Uses ${aTable(t.table)}. Graphling will offer to make one from your data; your table stays as it is.`}>
                 <GraphThumb kind={t.kind} size={120} />
                 <strong>{t.name}</strong>
                 <span>{t.blurb}</span>
@@ -114,26 +121,27 @@ export function TablePreview({ table, rows = 6, cols = 6 }: { table: DataTable; 
       </table>
     );
   }
+  const heads: (Cell | string)[] = table.kind === "xy" ? table.x : table.rowNames;
   const subs = table.datasets.flatMap((d) => d.values.map((v, k) => ({ key: `${d.id}-${k}`, head: table.replicates > 1 ? `${d.name} Y${k + 1}` : d.name, v })));
   const shown = subs.slice(0, cols);
   return (
     <table className="mini-table">
       <thead>
         <tr>
-          <th>X{table.xTitle ? `: ${table.xTitle}` : ""}</th>
+          <th>{table.kind === "grouped" ? "" : `X${table.xTitle ? `: ${table.xTitle}` : ""}`}</th>
           {shown.map((s) => <th key={s.key}>{s.head}</th>)}
           {subs.length > cols && <th>…</th>}
         </tr>
       </thead>
       <tbody>
-        {table.x.slice(0, rows).map((x, r) => (
+        {heads.slice(0, rows).map((x, r) => (
           <tr key={r}>
-            <th>{f(x)}</th>
+            <th>{typeof x === "string" ? x : f(x)}</th>
             {shown.map((s) => <td key={s.key}>{f(s.v[r])}</td>)}
             {subs.length > cols && <td />}
           </tr>
         ))}
-        {table.x.length > rows && <tr><td colSpan={shown.length + 2} className="more">{table.x.length - rows} more rows</td></tr>}
+        {heads.length > rows && <tr><td colSpan={shown.length + 2} className="more">{heads.length - rows} more rows</td></tr>}
       </tbody>
     </table>
   );
@@ -150,17 +158,17 @@ export function ConvertDialog(props: { table: DataTable; kind: GraphKind; onConv
   const svg = useMemo(() => {
     if (!preview) return "";
     const g = newGraph(preview.id, props.kind, "preview");
-    g.plotWidth = 150;
+    g.plotWidth = preview.kind === "grouped" ? 190 : 150;
     g.plotHeight = 110;
     return renderGraph(g, preview).svg;
   }, [preview, props.kind]);
-  const need = props.kind === "xy" ? "an XY table" : "a column table";
+  const to = tableKindFor(props.kind);
   return (
     <div className="modal-backdrop top-layer" onMouseDown={(e) => e.target === e.currentTarget && props.onCancel()}>
       <div className="modal wide convert-modal" role="dialog" aria-label="Convert the table for this graph">
-        <h2>{typeName(props.kind)} needs {need}</h2>
+        <h2>{typeName(props.kind)} needs {aTable(to)}</h2>
         <p>
-          {layoutNeeds(props.kind)} “{props.table.name}” is {props.table.kind === "xy" ? "an XY table" : "a column table"}. Graphling can copy your data into a new {props.kind === "xy" ? "XY" : "column"} table, linked to the original, and draw the graph from that. <strong>Your original table stays as it is.</strong>
+          {layoutNeeds(props.kind)} “{props.table.name}” is {aTable(props.table.kind)}. Graphling can copy your data into a new {TABLE_WORD[to]}, linked to the original, and draw the graph from that. <strong>Your original table stays as it is.</strong>
         </p>
         <div className="convert-body">
           <fieldset className="convert-options">
@@ -208,7 +216,7 @@ export function DerivedBanner(props: { table: DataTable; original?: DataTable; o
       <span>
         Converted from <button className="link" onClick={() => props.onOpenOriginal(o.id)}>{o.name}</button>, arranged as{" "}
         <select aria-label="Arrangement" value={d.layout} onChange={(e) => props.onRebuild(e.target.value as ConvertLayout)}>
-          {layoutsFrom(o).map((l) => <option key={l} value={l}>{layoutLabel(l)}</option>)}
+          {layoutsFrom(o, d.layout).map((l) => <option key={l} value={l}>{layoutLabel(l)}</option>)}
         </select>
         . The original is unchanged.{stale && <strong> This table no longer matches the original.</strong>}
       </span>
@@ -224,6 +232,8 @@ export function switchKind(g: GraphSpec, k: GraphKind): GraphSpec {
   return {
     ...g,
     kind: k,
+    // Bars hide the values unless points are drawn on them.
+    showPoints: k === "groupedBar" ? true : g.showPoints,
     errorBars: noErr ? "none" : g.errorBars === "none" ? "SD" : g.errorBars,
     heatmap: k === "heatmap" ? g.heatmap ?? { ...DEFAULT_HEATMAP } : g.heatmap,
     barWidth: k === "violin" && g.barWidth < 0.6 ? 0.8 : g.barWidth,

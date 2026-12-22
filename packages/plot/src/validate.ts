@@ -6,7 +6,9 @@ import { exactPageSize } from "./page";
 
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 const MAX_ITEMS = 10000;
-const LAYOUTS = new Set(["datasetsAsGroups", "xAsGroups", "xAsRows", "groupsAsX", "columnsAsDatasets"]);
+const LAYOUTS = new Set(["datasetsAsGroups", "xAsGroups", "xAsRows", "groupsAsX", "columnsAsDatasets", "rowsAsCategories", "splitFirst", "splitLast", "oneCategory", "xAsCategories", "cellsAsGroups", "rowsAsX"]);
+const LEGEND_POSITIONS = new Set(["right", "top", "free"]);
+const MAX_REPLICATES = 1000;
 
 const SCALES = new Set(["linear", "log10", "log2", "ln"]);
 const TICK_FORMATS = new Set(["auto", "number", "power", "exponent"]);
@@ -45,16 +47,18 @@ export function parseProject(text: string): Project {
   }
   if (!isObj(raw) || (raw.format !== "graphling-project" && raw.format !== "facet-project")) throw new Error("This is not a Graphling project file.");
   const p = clean(raw) as Record<string, unknown>;
-  const tables = arr(p.tables).filter((t): t is Record<string, unknown> => isObj(t) && typeof t.id === "string" && (t.kind === "column" || t.kind === "xy"));
+  const tables = arr(p.tables).filter((t): t is Record<string, unknown> => isObj(t) && typeof t.id === "string" && (t.kind === "column" || t.kind === "xy" || t.kind === "grouped"));
   for (const t of tables) {
     if (t.kind === "column") {
       t.columns = arr(t.columns).filter((c) => isObj(c) && typeof c.id === "string" && Array.isArray(c.values));
       if (t.rowNames !== undefined) t.rowNames = arr(t.rowNames).map((x) => (typeof x === "string" ? x : ""));
     }
     else {
-      if (!Array.isArray(t.x)) t.x = [];
+      if (t.kind === "grouped") t.rowNames = arr(t.rowNames).map((x) => (typeof x === "string" ? x : ""));
+      else if (!Array.isArray(t.x)) t.x = [];
       t.datasets = arr(t.datasets).filter((d) => isObj(d) && typeof d.id === "string" && Array.isArray(d.values) && d.values.every(Array.isArray));
       if (typeof t.replicates !== "number" || t.replicates < 1) t.replicates = 1;
+      t.replicates = Math.min(MAX_REPLICATES, Math.round(t.replicates as number));
     }
     if (t.excluded !== undefined)
       t.excluded = arr(t.excluded)
@@ -79,6 +83,14 @@ export function parseProject(text: string): Project {
     for (const ax of [g.xAxis, g.yAxis] as Record<string, unknown>[]) {
       if (!SCALES.has(ax.scale as string)) ax.scale = "linear";
       if (ax.tickFormat !== undefined && !TICK_FORMATS.has(ax.tickFormat as string)) delete ax.tickFormat;
+    }
+    if (g.legend !== undefined) {
+      const l = g.legend;
+      if (!isObj(l) || !LEGEND_POSITIONS.has(l.position as string)) delete g.legend;
+      else {
+        if (typeof l.show !== "boolean") delete l.show;
+        for (const k of ["x", "y"]) if (typeof l[k] !== "number") delete l[k];
+      }
     }
     if (g.heatmap !== undefined && !isObj(g.heatmap)) delete g.heatmap;
   }
