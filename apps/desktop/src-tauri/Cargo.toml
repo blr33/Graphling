@@ -28,3 +28,6 @@ clipboard-rs = { version = "0.3", default-features = false }
 [features]
 default = []
 custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = "2"

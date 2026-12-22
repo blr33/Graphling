@@ -231,6 +231,20 @@ kbd { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; paddin
 .danger-link.link { color: #b42318; margin-top: 8px; }
 
 /* Top-level tabs. */
+/* One tab per open project. The front tab joins the white bar below it. */
+.project-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 5px 12px 0; background: var(--bg); overflow-x: auto; flex: none; scrollbar-width: none; }
+.project-tab { display: flex; align-items: center; flex: 0 1 auto; min-width: 90px; max-width: 240px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; color: var(--muted); }
+.project-tab:hover { background: rgba(16, 24, 40, 0.05); }
+.project-tab.on { background: var(--panel); border-color: var(--line); color: var(--accent); flex-shrink: 0; }
+.project-tab button { border: none; background: none; color: inherit; }
+.project-name { flex: 1; min-width: 0; padding: 6px 2px 6px 12px; text-align: left; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-tab.on .project-name { font-weight: 600; }
+.project-close { flex: none; width: 18px; height: 18px; padding: 0; margin-right: 6px; border-radius: 5px; font-size: 14px; line-height: 1; }
+.project-close::before { content: "×"; opacity: 0.6; }
+.project-tab.unsaved:not(:hover) .project-close:not(:focus-visible)::before { content: "●"; font-size: 9px; vertical-align: 2px; }
+.project-close:hover { background: rgba(16, 24, 40, 0.1); }
+.project-tabs .tool-btn { flex: none; margin: 0 0 3px 4px; }
+
 .tabs { display: flex; gap: 2px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 16px; color: var(--muted); font-weight: 600; }
 .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
