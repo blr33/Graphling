@@ -3,10 +3,11 @@
 //! double-clicked in Finder or Explorer arrive from the system and are handed to the page.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
+use tauri::{Emitter, Manager};
 
 /// Puts a graph on the system clipboard as vector PDF (what Illustrator, Keynote,
 /// PowerPoint and Word paste as editable shapes on a Mac), SVG, and a PNG fallback.
@@ -52,17 +53,17 @@ const MAX_OPEN_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Shows the native Save dialog and writes the data to the file the user chose.
 /// The web page never supplies a path, so page code cannot write anywhere the user
-/// did not pick. Returns false if the user cancels.
+/// did not pick. Returns the name of the saved file, or None if the user cancels.
 #[tauri::command(async)]
-fn save_file(app: tauri::AppHandle, name: String, ext: String, kind: String, data: Vec<u8>) -> Result<bool, String> {
+fn save_file(app: tauri::AppHandle, name: String, ext: String, kind: String, data: Vec<u8>) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let ext = clean_ext(&ext)?;
     let Some(picked) = app.dialog().file().set_file_name(clean_name(&name)).add_filter(kind, &[ext.as_str()]).blocking_save_file() else {
-        return Ok(false);
+        return Ok(None);
     };
     let path = picked.into_path().map_err(|e| format!("Could not save: {e}"))?;
     fs::write(&path, data).map_err(|e| format!("Could not save {}: {e}", path.display()))?;
-    Ok(true)
+    Ok(Some(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name)))
 }
 
 /// Shows the native Open dialog and returns the chosen file's name and text.
@@ -108,9 +109,17 @@ fn take_opened_files(opened: tauri::State<'_, OpenedFiles>) -> Vec<OpenedFile> {
 }
 
 /// Windows and Linux pass double-clicked files as command-line arguments. Options are skipped.
+/// Names without a folder are looked for in `folder`, where the app was started.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-fn files_from_args(args: impl Iterator<Item = std::ffi::OsString>) -> Vec<PathBuf> {
-    args.skip(1).map(PathBuf::from).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("graphling"))).collect()
+fn files_from_args(args: impl Iterator<Item = std::ffi::OsString>, folder: &Path) -> Vec<PathBuf> {
+    args.skip(1).map(|a| folder.join(a)).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("graphling"))).collect()
+}
+
+/// Keeps the files for the page to collect and tells it they are there. At launch the page is
+/// not listening yet; it collects them when it is ready.
+fn hand_over(app: &tauri::AppHandle, paths: Vec<PathBuf>) {
+    app.state::<OpenedFiles>().0.lock().unwrap_or_else(|e| e.into_inner()).extend(paths);
+    let _ = app.emit("files-opened", ());
 }
 
 fn read_limited(path: &std::path::Path) -> Result<String, String> {
@@ -143,9 +152,21 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let opened = OpenedFiles::default();
     #[cfg(not(target_os = "macos"))]
-    let opened = OpenedFiles(Mutex::new(files_from_args(std::env::args_os())));
+    let opened = OpenedFiles(Mutex::new(files_from_args(std::env::args_os(), &std::env::current_dir().unwrap_or_default())));
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // On Windows and Linux, double-clicking a second project starts the app again. That copy hands
+    // its file to the window already open, which shows it in a new tab, and quits.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, folder| {
+        hand_over(app, files_from_args(args.into_iter().map(Into::into), Path::new(&folder)));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+
+    builder
         .manage(opened)
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![save_file, open_text_file, take_opened_files, copy_graph])
@@ -154,11 +175,7 @@ pub fn run() {
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = _event {
-                use tauri::{Emitter, Manager};
-                let paths = urls.iter().filter_map(|u| u.to_file_path().ok());
-                _app.state::<OpenedFiles>().0.lock().unwrap_or_else(|e| e.into_inner()).extend(paths);
-                // At launch the page is not listening yet; it collects the files when it is ready.
-                let _ = _app.emit("files-opened", ());
+                hand_over(_app, urls.iter().filter_map(|u| u.to_file_path().ok()).collect());
             }
         });
 }
@@ -185,8 +202,8 @@ mod tests {
     #[test]
     fn double_clicked_files_come_from_the_arguments() {
         let args = ["graphling-desktop", "--flag", "/data/My figure.graphling", "C.GRAPHLING", "notes.txt"];
-        let files = files_from_args(args.iter().map(std::ffi::OsString::from));
-        assert_eq!(files, [PathBuf::from("/data/My figure.graphling"), PathBuf::from("C.GRAPHLING")]);
+        let files = files_from_args(args.iter().map(std::ffi::OsString::from), Path::new("/home/me"));
+        assert_eq!(files, [PathBuf::from("/data/My figure.graphling"), PathBuf::from("/home/me/C.GRAPHLING")]);
     }
 
     #[test]

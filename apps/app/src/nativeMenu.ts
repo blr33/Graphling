@@ -23,7 +23,7 @@ function menuApi(): TauriMenuApi | null {
  * Keyboard shortcuts that also work in text fields (copy, undo, select all) are left to the
  * page, so typing in a cell behaves normally; only the app's own shortcuts are given to the menu.
  */
-const MENU_SHORTCUTS = new Set(["Mod+K", "Mod+O", "Mod+S"]);
+const MENU_SHORTCUTS = new Set(["Mod+K", "Mod+O", "Mod+S", "Mod+W"]);
 const accel = (s?: string) => (s && MENU_SHORTCUTS.has(s) ? s.replace("Mod+", "CmdOrCtrl+") : undefined);
 
 /** Builds the native menu from the same list the in-window menu bar uses. Returns true when it is in use. */

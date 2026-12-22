@@ -14,11 +14,12 @@ function tauri(): TauriGlobal | null {
 
 export const isDesktop = () => tauri() !== null;
 
-export async function saveFile(name: string, data: Uint8Array | string, ext: string, kind: string): Promise<boolean> {
+/** Saves a file and returns the name it was given, or null if the user cancelled. */
+export async function saveFile(name: string, data: Uint8Array | string, ext: string, kind: string): Promise<string | null> {
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   const t = tauri();
   if (t) {
-    return t.core.invoke<boolean>("save_file", { name, ext, kind, data: Array.from(bytes) });
+    return t.core.invoke<string | null>("save_file", { name, ext, kind, data: Array.from(bytes) });
   }
   const blob = new Blob([bytes as BlobPart]);
   const url = URL.createObjectURL(blob);
@@ -27,7 +28,7 @@ export async function saveFile(name: string, data: Uint8Array | string, ext: str
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return true;
+  return name;
 }
 
 export async function openTextFile(exts: string[], kind: string): Promise<{ name: string; text: string } | null> {

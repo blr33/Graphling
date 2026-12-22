@@ -59,67 +59,51 @@ import { TableView } from "./components/TableView";
 import { copyGraph, exportPdf, exportPng, exportSvg } from "./export";
 import { parseProject, renderPage, uid, type ImportRecipe, type SourceFile } from "@graphling/plot";
 import { isDesktop, onFilesOpened, openTextFile, saveFile, takeOpenedFiles } from "./fileio";
-import { useProject } from "./store";
+import { isBlank, isUnsaved, useProjects, type Kind, type Sel } from "./store";
+import { loadSession, sessionWriter } from "./session";
+import { ProjectTabs } from "./components/ProjectTabs";
 import { AssistantDock, type AssistantTarget } from "./components/AssistantDock";
 import { ConvertDialog, DerivedBanner, GRAPH_TYPES, GraphGallery, switchKind } from "./components/GraphTypes";
 import { SCALES, withScale } from "./components/ObjectOptions";
 import { MenuBar, keys, type Menu } from "./components/MenuBar";
 import { useNativeMenu } from "./nativeMenu";
 
-type Kind = "table" | "analysis" | "graph" | "layout" | "source";
-type Sel = { type: Kind; id: string } | null;
 /** The axes of a graph that hold numbers, and so can be linear or logarithmic. */
 const logAxes = (g: GraphSpec): { key: "xAxis" | "yAxis"; name: string }[] =>
   g.kind === "heatmap" ? [] : g.kind === "xy" ? [{ key: "yAxis", name: "Y" }, { key: "xAxis", name: "X" }] : [{ key: "yAxis", name: "Y" }];
 
 const TABS: [Kind, string][] = [["table", "Data"], ["graph", "Graph"], ["analysis", "Analysis"], ["layout", "Layout"]];
-const AUTOSAVE = "graphling-autosave";
-/** "0" when the autosaved project matches a saved file, so nothing is lost by replacing it. */
-const AUTOSAVE_UNSAVED = "graphling-autosave-unsaved";
-
-function loadAutosave(): Project | null {
-  try {
-    const raw = localStorage.getItem(AUTOSAVE);
-    if (!raw) return null;
-    const p = parseProject(raw);
-    return p.tables.length ? p : null;
-  } catch {
-    return null;
-  }
-}
-
 /** "89 × 70 mm": the size of a drawing on paper. */
 const printedSize = (svg: string) => {
   const m = measureSvg(svg);
   return `${Number(ptToMm(m.width).toFixed(1))} × ${Number(ptToMm(m.height).toFixed(1))} mm`;
 };
 
+/** A file name without its extension. */
+const projectName = (fileName: string) => fileName.replace(/\.[^.]+$/, "") || "Untitled";
+
 export function App() {
-  const { project, update, replace, undo, redo, canUndo, canRedo } = useProject(emptyProject());
-  const [sel, setSel] = useState<Sel>(null);
+  const { docs, doc, project, patch, update, undo, redo, canUndo, canRedo, openDoc, closeDoc, activate } = useProjects();
+  const { sel, lastOf, zooms } = doc;
+  const setSel = (next: Sel) => patch((d) => ({ ...d, sel: next }));
   // The desktop app may have been launched by double-clicking a project, so it checks for one before showing the welcome window.
   const [launching, setLaunching] = useState(isDesktop);
   const [start, setStart] = useState<"project" | "table" | null>(() => (isDesktop() ? null : "project"));
-  // The project as last saved or opened. Anything else in the window has unsaved changes.
-  const [saved, setSaved] = useState<Project | null>(null);
-  // A project waiting to be opened while the user decides about unsaved changes.
-  const [pendingOpen, setPendingOpen] = useState<Project | null>(null);
+  // A tab the user asked to close while it has unsaved changes.
+  const [closing, setClosing] = useState<string | null>(null);
   const [analyzeFor, setAnalyzeFor] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
   const [examples, setExamples] = useState(false);
   const [selectedSeries, setSelectedSeries] = useState<string[]>([]);
   const [layoutSel, setLayoutSel] = useState<string[]>([]);
-  const [lastOf, setLastOf] = useState<Partial<Record<Kind, string>>>({});
   // Import window: a file (new or already in the project), and the version being edited, if any.
   const [importing, setImporting] = useState<{ source: SourceFile; tableId?: string; queue: SourceFile[]; pick?: number | "custom" } | null>(null);
   const [ai, setAi] = useState<AiSettings>(loadAi);
   const [aiSettings, setAiSettings] = useState(false);
   const [dragging, setDragging] = useState(false);
-  // Graphs and layout pages keep separate zoom levels, so "actual size" on one does not shrink the other.
-  const [zooms, setZooms] = useState({ graph: 1, layout: 1 });
   const zoomView = sel?.type === "layout" ? "layout" : "graph";
   const zoom = zooms[zoomView];
-  const setZoom = (z: number) => setZooms((all) => ({ ...all, [zoomView]: z }));
+  const setZoom = (z: number) => patch((d) => ({ ...d, zooms: { ...d.zooms, [zoomView]: z } }));
   // Graph type gallery: change the current graph's type, or pick a type for a new graph of a table.
   const [gallery, setGallery] = useState<{ mode: "change" } | { mode: "new"; tableId: string } | null>(null);
   // Conversion prompt: a graph type was picked that needs the other kind of table.
@@ -131,15 +115,26 @@ export function App() {
   const [showFormat, setShowFormat] = useState(true);
   const [tips, setTips] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [resume] = useState(loadAutosave);
+  // Last time's projects, offered on the welcome window until something is opened.
+  const [lastSession] = useState(loadSession);
+  const [storeSession] = useState(sessionWriter);
+  const storageWarned = useRef(false);
 
   useEffect(() => {
-    if (!project.tables.length) return;
-    // Just looking at a saved file does not push unsaved work out of "Continue last project".
-    if (project === saved && localStorage.getItem(AUTOSAVE) && localStorage.getItem(AUTOSAVE_UNSAVED) !== "0") return;
-    localStorage.setItem(AUTOSAVE, JSON.stringify(project));
-    localStorage.setItem(AUTOSAVE_UNSAVED, project === saved ? "0" : "1");
-  }, [project, saved]);
+    if (storeSession(docs, doc.id) || storageWarned.current) return;
+    storageWarned.current = true;
+    setMessage("The open projects are too large to keep a recovery copy. Save them to files to be safe.");
+  }, [docs, doc.id, storeSession]);
+
+  // Panels and selections belong to the project they were opened over.
+  useEffect(() => {
+    setPalette(false);
+    setImporting(null);
+    setAnalyzeFor(null);
+    setGallery(null);
+    setConverting(null);
+    setClosing((id) => (id === doc.id ? id : null));
+  }, [doc.id]);
 
   useEffect(() => {
     if (!message) return;
@@ -170,6 +165,23 @@ export function App() {
     [update],
   );
 
+  /** "Untitled", "Untitled 2"… for a project that has no file yet. */
+  const untitled = () => {
+    const taken = new Set(docs.filter((d) => !isBlank(d)).map((d) => d.name));
+    let name = "Untitled";
+    for (let n = 2; taken.has(name); n++) name = `Untitled ${n}`;
+    return name;
+  };
+  /** Shows a changed project: in a new tab if the user is starting a project, otherwise as an undoable step in this one. */
+  const place = (next: Project, show: Sel) => {
+    if (start === "project") openDoc({ name: untitled(), project: next, saved: false, sel: show });
+    else {
+      update(() => next);
+      setSel(show);
+    }
+    setStart(null);
+  };
+
   const create = (c: StartChoice) => {
     const base = start === "table" ? project : emptyProject();
     const n = base.tables.length + 1;
@@ -177,15 +189,12 @@ export function App() {
     if (t.kind === "column" && c.graph === "heatmap") t.rowNames = c.data === "starter" ? ["Gene A", "Gene B", "Gene C"] : undefined;
     const g = newGraph(t.id, c.graph, `Graph ${n}`, c.data === "starter" && c.graph !== "heatmap" ? (c.table === "column" ? "Fold change" : "Response (%)") : "", c.style);
     const next: Project = { ...base, tables: [...base.tables, t], graphs: [...base.graphs, g] };
-    if (start === "table") update(() => next);
-    else replace(next);
-    setSel({ type: c.data === "starter" ? "graph" : "table", id: c.data === "starter" ? g.id : t.id });
-    setStart(null);
+    place(next, c.data === "starter" ? { type: "graph", id: g.id } : { type: "table", id: t.id });
   };
 
   const openExample = (id: string, style: StyleName) => {
     const b = buildExample(id, style);
-    const keep = start === "project" && !project.tables.length ? emptyProject() : project;
+    const keep = start === "project" ? emptyProject() : project;
     const taken = new Set(keep.graphs.map((g) => g.name));
     b.graphs.forEach((g) => {
       let name = g.name;
@@ -193,11 +202,8 @@ export function App() {
       taken.add((g.name = name));
     });
     const next: Project = { ...keep, tables: [...keep.tables, ...b.tables], analyses: [...keep.analyses, ...b.analyses], graphs: [...keep.graphs, ...b.graphs] };
-    if (keep === project) update(() => next);
-    else replace(next);
-    setSel({ type: "graph", id: b.graphs[0].id });
+    place(next, { type: "graph", id: b.graphs[0].id });
     setExamples(false);
-    setStart(null);
   };
 
   const addGraph = (t: DataTable, kind?: GraphKind) => {
@@ -286,44 +292,53 @@ export function App() {
     );
 
   const save = async () => {
-    const ok = await saveFile(`${project.name || "Untitled"}.${brand.fileExtension}`, JSON.stringify(project, null, 1), brand.fileExtension, `${brand.name} project`);
-    if (ok) {
-      localStorage.setItem(AUTOSAVE_UNSAVED, "0");
-      setSaved(project);
-      setMessage("Project saved.");
-    }
-    return ok;
+    const name = await saveFile(`${doc.name}.${brand.fileExtension}`, JSON.stringify({ ...project, name: doc.name }, null, 1), brand.fileExtension, `${brand.name} project`);
+    if (name === null) return false;
+    patch((d) => ({ ...d, name: projectName(name), saved: project }));
+    setMessage("Project saved.");
+    return true;
   };
 
-  /** Puts an opened project in the window, closing whatever was open over the old one. */
-  const showProject = (p: Project) => {
-    replace(p);
-    setSaved(p);
-    setSel(p.graphs[0] ? { type: "graph", id: p.graphs[0].id } : p.tables[0] ? { type: "table", id: p.tables[0].id } : p.sources?.[0] ? { type: "source", id: p.sources[0].id } : null);
-    setLastOf({});
-    setPendingOpen(null);
-    setStart(null);
-    setExamples(false);
-    setTips(false);
-    setPalette(false);
-    setImporting(null);
-    setAnalyzeFor(null);
-    setGallery(null);
-    setConverting(null);
-  };
-
-  /** Opens the text of a project file, asking first if the current project has unsaved changes. */
-  const openProjectText = (name: string, text: string) => {
+  /** Opens the text of a project file in its own tab, or brings its tab forward if it is already open. */
+  const openProjectText = (fileName: string, text: string) => {
     try {
-      const p = { ...parseProject(text), name: name.replace(/\.[^.]+$/, "") };
-      if ((project.tables.length || project.sources?.length) && project !== saved) setPendingOpen(p);
-      else showProject(p);
+      const name = projectName(fileName);
+      const p = { ...parseProject(text), name };
+      const contents = JSON.stringify(p);
+      const already = docs.find((d) => d.name === name && d.saved && JSON.stringify({ ...parseProject(JSON.stringify(d.saved)), name }) === contents);
+      if (already) activate(already.id);
+      else openDoc({ name, project: p, saved: true });
+      setStart(null);
+      setExamples(false);
+      setTips(false);
       return true;
     } catch (e) {
-      setMessage(`Could not open ${name}: ${e instanceof Error ? e.message : String(e)}`);
+      setMessage(`Could not open ${fileName}: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
   };
+
+  const continueSession = () => {
+    const ids = lastSession.docs.map(openDoc);
+    activate(ids[lastSession.front] ?? ids[0]);
+    setStart(null);
+  };
+
+  const closeNow = (id: string) => {
+    setClosing(null);
+    closeDoc(id);
+    if (docs.length === 1) setStart("project");
+  };
+  /** Closes a tab, asking first if it has unsaved changes. */
+  const close = (id: string) => {
+    const d = docs.find((x) => x.id === id);
+    if (!d || isBlank(d)) return;
+    if (!isUnsaved(d)) return closeNow(id);
+    // Bring it forward, so the question is about what is on screen.
+    activate(id);
+    setClosing(id);
+  };
+  const stepTab = (by: number) => activate(docs[(docs.indexOf(doc) + by + docs.length) % docs.length].id);
 
   const open = async () => {
     try {
@@ -338,17 +353,18 @@ export function App() {
   const openFromSystem = async (atLaunch: boolean) => {
     let opened = false;
     try {
-      const [f, ...rest] = await takeOpenedFiles();
-      if (f) {
-        if (f.text !== null) opened = openProjectText(f.name, f.text);
+      const files = await takeOpenedFiles();
+      // The file takes the place of the welcome window, so unsaved work from last time comes back in tabs behind it.
+      if (atLaunch && files.some((f) => f.text !== null)) lastSession.docs.filter((d) => !d.saved).forEach(openDoc);
+      for (const f of files) {
+        if (f.text !== null) opened = openProjectText(f.name, f.text) || opened;
         else setMessage(f.error ?? `Could not open ${f.name}.`);
-        if (opened && rest.length) setMessage(`Opened ${f.name}. ${brand.name} shows one project at a time, so open the others separately.`);
       }
     } catch (e) {
       setMessage(`Could not open the file: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (!atLaunch) return;
-    if (!opened) setStart((s) => s ?? "project");
+    if (!opened && docs.every(isBlank)) setStart((s) => s ?? "project");
     setLaunching(false);
   };
   const openFromSystemNow = useRef(openFromSystem);
@@ -476,15 +492,20 @@ export function App() {
     // Prism files become data tables straight away; everything else goes through the CSV inspector.
     const dropped = Array.from(files0);
     const isProject = (f: File) => f.name.toLowerCase().endsWith(`.${brand.fileExtension}`);
-    const projectFile = dropped.find(isProject);
-    if (projectFile) {
-      if (projectFile.size > 50 * 1024 * 1024) return setMessage(`${projectFile.name} is too large to open.`);
-      if (openProjectText(projectFile.name, await projectFile.text()) && dropped.length > 1) setMessage(`Opened ${projectFile.name} only. Drop the other files once it is open.`);
+    const projectFiles = dropped.filter(isProject);
+    for (const f of projectFiles) {
+      if (f.size > 50 * 1024 * 1024) setMessage(`${f.name} is too large to open.`);
+      else openProjectText(f.name, await f.text());
+    }
+    const all = dropped.filter((f) => !isProject(f));
+    if (projectFiles.length) {
+      if (all.length) setMessage("Opened the project. Drop the data files again to add them to it.");
       return;
     }
-    const all = dropped;
     const prismFiles = all.filter((f) => /\.(pzfx|prism)$/i.test(f.name));
     const files = all.filter((f) => !prismFiles.includes(f));
+    let next = start === "project" ? emptyProject() : project;
+    let show: Sel = null;
     if (prismFiles.length) {
       const tables: DataTable[] = [];
       const graphs: GraphSpec[] = [];
@@ -503,33 +524,26 @@ export function App() {
         }
       }
       if (tables.length) {
-        const base = start === "project" && !project.tables.length && !project.sources?.length ? emptyProject() : project;
         // A graph of a table with an imported t test shows its bracket.
         for (const g of graphs) {
           const a = analyses.find((x) => x.tableId === g.tableId);
           if (a) g.analysisId = a.id;
         }
-        const next = { ...base, tables: [...base.tables, ...tables], graphs: [...base.graphs, ...graphs], analyses: [...base.analyses, ...analyses] };
-        if (base === project) update(() => next);
-        else replace(next);
-        setStart(null);
-        setSel(graphs[0] ? { type: "graph", id: graphs[0].id } : { type: "table", id: tables[0].id });
+        next = { ...next, tables: [...next.tables, ...tables], graphs: [...next.graphs, ...graphs], analyses: [...next.analyses, ...analyses] };
+        show = graphs[0] ? { type: "graph", id: graphs[0].id } : { type: "table", id: tables[0].id };
       }
       const parts = [`${tables.length} table${tables.length === 1 ? "" : "s"}`, graphs.length && `${graphs.length} graph${graphs.length === 1 ? "" : "s"}`, analyses.length && `${analyses.length} analys${analyses.length === 1 ? "is" : "es"}`].filter(Boolean) as string[];
       const opened = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
       setMessage(`Opened ${opened} from Prism.${notes.length ? " " + notes.join(" ") : ""}`);
-      if (!files.length) return;
     }
     const { ok, skipped } = await readDataFiles(files);
     if (skipped.length) setMessage(`Skipped ${skipped.join(", ")}: Graphling imports CSV, TSV and TXT files and Prism .pzfx and .prism files. Export FCS data from FlowJo or similar as CSV first.`);
     const added: SourceFile[] = ok.map((f) => ({ id: uid("s"), name: f.name, text: f.text, importedAt: new Date().toISOString() }));
-    if (!added.length) return;
-    const base = start === "project" && !project.tables.length && !project.sources?.length ? emptyProject() : project;
-    const next = { ...base, sources: [...(base.sources ?? []), ...added] };
-    if (base === project) update(() => next);
-    else replace(next);
-    setStart(null);
-    setSel({ type: "source", id: added[0].id });
+    if (added.length) {
+      next = { ...next, sources: [...(next.sources ?? []), ...added] };
+      show = { type: "source", id: added[0].id };
+    }
+    if (show) place(next, show);
     if (added.length > 1) setMessage(`Added ${added.length} files under Files. Each opens as a table to check before graphing.`);
   };
 
@@ -609,6 +623,8 @@ export function App() {
       { id: "copy-style", label: "Copy style of this graph", hint: "format match panels magic", run: () => copyGraphStyle() },
       { id: "paste-style", label: "Paste style onto this graph", hint: "format match panels magic apply", run: () => pasteGraphStyle() },
       { id: "ai", label: "AI assistant settings…", hint: "api key anthropic claude", run: () => setAiSettings(true) },
+      ...docs.filter((d) => d !== doc).map((d) => ({ id: `tab-${d.id}`, label: `Go to project: ${d.name}`, hint: "switch tab open", run: () => activate(d.id) })),
+      { id: "close", label: "Close project", hint: "tab", run: () => close(doc.id) },
       { id: "save", label: "Save project…", hint: "file", run: save },
       { id: "layout", label: "New layout page", hint: "figure arrange panels page", run: () => newLayoutPage() },
       { id: "undo", label: "Undo", run: undo },
@@ -646,13 +662,24 @@ export function App() {
       for (const p of PALETTES) c.push({ id: `pal-${p.name}`, label: `Colors: ${p.name}`, hint: "palette color scheme", run: () => ug((g) => ({ ...g, palette: p.name, series: {} })) });
     }
     return c;
-  }, [currentGraph, currentTable, project, copiedStyle, currentLayout, layoutSel]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [docs, currentGraph, currentTable, project, copiedStyle, currentLayout, layoutSel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
+      // In a browser these two belong to the browser's own tabs and do not reach the page.
+      if (e.ctrlKey && key === "tab") {
+        e.preventDefault();
+        if (!start && !closing) stepTab(e.shiftKey ? -1 : 1);
+        return;
+      }
+      if (key === "w" && isDesktop()) {
+        e.preventDefault();
+        if (!start) close(doc.id);
+        return;
+      }
       const inField = (e.target as HTMLElement).closest("input, textarea, select");
       if (e.altKey && !inField && (e.code === "KeyC" || e.code === "KeyV")) {
         e.preventDefault();
@@ -701,8 +728,8 @@ export function App() {
   useEffect(() => {
     setSelectedSeries([]);
     setLayoutSel([]);
-    if (sel) setLastOf((m) => ({ ...m, [sel.type]: sel.id }));
-  }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (sel) patch((d) => ({ ...d, lastOf: { ...d.lastOf, [sel.type]: sel.id } }));
+  }, [doc.id, sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const newLayoutPage = () => {
     const n = (project.layouts?.length ?? 0) + 1;
@@ -772,7 +799,8 @@ export function App() {
         { label: "Open…", run: open, shortcut: "Mod+O" },
         { label: "Open example data…", run: () => setExamples(true) },
         "sep",
-        { label: "Save…", run: save, shortcut: "Mod+S", disabled: !project.tables.length },
+        { label: "Save…", run: save, shortcut: "Mod+S", disabled: isBlank(doc) },
+        { label: "Close project", run: () => close(doc.id), shortcut: isDesktop() ? "Mod+W" : undefined, disabled: isBlank(doc) },
         "sep",
         { heading: currentLayout ? "Export this layout" : "Export this graph" },
         { label: "PDF (vector)", run: () => doExport("pdf"), disabled: !hasArt },
@@ -870,6 +898,14 @@ export function App() {
         ...TABS.map(([kind, label]) => ({ label, run: () => openTab(kind), checked: sel?.type === kind })),
         "sep" as const,
         { label: "Assistant", run: () => setAssistantOpen(!assistantOpen), checked: assistantOpen },
+        ...(isBlank(doc)
+          ? []
+          : [
+              "sep" as const,
+              { heading: "Open projects" },
+              ...docs.map((d) => ({ label: d.name, run: () => activate(d.id), checked: d === doc })),
+              { label: "Next project", run: () => stepTab(1), shortcut: isDesktop() ? "Ctrl+Tab" : undefined, disabled: docs.length < 2 },
+            ]),
       ],
     },
     {
@@ -960,13 +996,15 @@ export function App() {
         <button className="search" onClick={() => setPalette(true)}>Search actions <kbd>{keys("Mod+K")}</kbd></button>
       </header>
 
+      {!isBlank(doc) && <ProjectTabs docs={docs} activeId={doc.id} onActivate={activate} onClose={close} onNew={() => setStart("project")} />}
+
       <nav className="tabs" aria-label="Sections">
         {TABS.map(([kind, label]) => (
           <button key={kind} className={sel?.type === kind ? "on" : ""} onClick={() => openTab(kind)}>{label}</button>
         ))}
       </nav>
 
-      <div className="body">
+      <div className="body" key={doc.id}>
         <nav className="navigator">
           <h4>Files</h4>
           <DropBox onFiles={importFiles} />
@@ -1127,19 +1165,18 @@ export function App() {
           onOpen={open}
           onExamples={() => setExamples(true)}
           onTips={() => setTips(true)}
-          onCancel={project.tables.length ? () => setStart(null) : resume ? () => (replace(resume), setSel(resume.graphs[0] ? { type: "graph", id: resume.graphs[0].id } : { type: "table", id: resume.tables[0].id }), setStart(null)) : undefined}
-          cancelLabel={project.tables.length ? "Cancel" : resume ? "Continue last project" : undefined}
+          onCancel={!isBlank(doc) ? () => setStart(null) : lastSession.docs.length ? continueSession : undefined}
+          cancelLabel={!isBlank(doc) ? "Cancel" : lastSession.docs.length > 1 ? `Continue last ${lastSession.docs.length} projects` : "Continue last project"}
         />
       )}
-      {pendingOpen && (
+      {closing === doc.id && (
         <div className="modal-backdrop top-layer">
-          <div className="modal" role="dialog" aria-label="Unsaved changes">
-            <h2>Save changes to “{project.name || "Untitled"}” first?</h2>
-            <p>Opening “{pendingOpen.name}” replaces the project in this window.</p>
+          <div className="modal" role="dialog" aria-label="Unsaved changes" onKeyDown={(e) => e.key === "Escape" && setClosing(null)}>
+            <h2>Save changes to “{doc.name}” before closing?</h2>
             <div className="modal-actions">
-              <button onClick={() => setPendingOpen(null)}>Cancel</button>
-              <button onClick={() => (localStorage.setItem(AUTOSAVE_UNSAVED, "0"), showProject(pendingOpen))}>Don’t save</button>
-              <button className="primary" autoFocus onClick={async () => (await save()) && showProject(pendingOpen)}>Save…</button>
+              <button onClick={() => setClosing(null)}>Cancel</button>
+              <button onClick={() => closeNow(doc.id)}>Don’t save</button>
+              <button className="primary" autoFocus onClick={async () => (await save()) && closeNow(doc.id)}>Save…</button>
             </div>
           </div>
         </div>
