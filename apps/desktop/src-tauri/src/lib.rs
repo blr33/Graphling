@@ -1,7 +1,10 @@
 //! Thin native shell around the web app: native save/open dialogs come from the
-//! dialog plugin, and these two commands read and write the chosen files.
+//! dialog plugin, and these commands read and write the chosen files. Project files
+//! double-clicked in Finder or Explorer arrive from the system and are handed to the page.
 
 use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 
@@ -76,6 +79,40 @@ fn open_text_file(app: tauri::AppHandle, exts: Vec<String>, kind: String) -> Res
     read_limited(&path).map(|text| Some((path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), text)))
 }
 
+/// Project files the system asked the app to open, waiting for the page to collect them.
+#[derive(Default)]
+struct OpenedFiles(Mutex<Vec<PathBuf>>);
+
+#[derive(serde::Serialize)]
+struct OpenedFile {
+    name: String,
+    text: Option<String>,
+    error: Option<String>,
+}
+
+/// Hands over the files the system asked to open, once each. The page cannot name a path here,
+/// so it can only read files the user opened with the app.
+#[tauri::command(async)]
+fn take_opened_files(opened: tauri::State<'_, OpenedFiles>) -> Vec<OpenedFile> {
+    let paths = std::mem::take(&mut *opened.0.lock().unwrap_or_else(|e| e.into_inner()));
+    paths
+        .iter()
+        .map(|path| {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            match read_limited(path) {
+                Ok(text) => OpenedFile { name, text: Some(text), error: None },
+                Err(e) => OpenedFile { name, text: None, error: Some(e) },
+            }
+        })
+        .collect()
+}
+
+/// Windows and Linux pass double-clicked files as command-line arguments. Options are skipped.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn files_from_args(args: impl Iterator<Item = std::ffi::OsString>) -> Vec<PathBuf> {
+    args.skip(1).map(PathBuf::from).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("graphling"))).collect()
+}
+
 fn read_limited(path: &std::path::Path) -> Result<String, String> {
     let size = fs::metadata(path).map_err(|e| format!("Could not open {}: {e}", path.display()))?.len();
     if size > MAX_OPEN_BYTES {
@@ -102,11 +139,28 @@ fn clean_name(name: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // On a Mac, files arrive as an Opened event instead (below), at launch and while running.
+    #[cfg(target_os = "macos")]
+    let opened = OpenedFiles::default();
+    #[cfg(not(target_os = "macos"))]
+    let opened = OpenedFiles(Mutex::new(files_from_args(std::env::args_os())));
+
     tauri::Builder::default()
+        .manage(opened)
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_file, open_text_file, copy_graph])
-        .run(tauri::generate_context!())
-        .expect("error while running the Graphling desktop app");
+        .invoke_handler(tauri::generate_handler![save_file, open_text_file, take_opened_files, copy_graph])
+        .build(tauri::generate_context!())
+        .expect("error while running the Graphling desktop app")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                use tauri::{Emitter, Manager};
+                let paths = urls.iter().filter_map(|u| u.to_file_path().ok());
+                _app.state::<OpenedFiles>().0.lock().unwrap_or_else(|e| e.into_inner()).extend(paths);
+                // At launch the page is not listening yet; it collects the files when it is ready.
+                let _ = _app.emit("files-opened", ());
+            }
+        });
 }
 
 #[cfg(test)]
@@ -126,6 +180,13 @@ mod tests {
         assert!(clean_ext("graphling").is_ok());
         assert!(clean_ext("../x").is_err());
         assert!(clean_ext("").is_err());
+    }
+
+    #[test]
+    fn double_clicked_files_come_from_the_arguments() {
+        let args = ["graphling-desktop", "--flag", "/data/My figure.graphling", "C.GRAPHLING", "notes.txt"];
+        let files = files_from_args(args.iter().map(std::ffi::OsString::from));
+        assert_eq!(files, [PathBuf::from("/data/My figure.graphling"), PathBuf::from("C.GRAPHLING")]);
     }
 
     #[test]

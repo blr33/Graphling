@@ -24,7 +24,7 @@ Open the **[download page](https://blr33.github.io/Graphling/)**. It picks the r
 
 ## What it does
 
-- **Welcome window.** Table types down the left; on the right, a description of the chosen table, a picture of its layout and of the first graph, and its options (replicates, graph, journal style). Start with sample values or an empty table.
+- **Welcome window.** Open an existing file at the top. Table types down the left; on the right, a description of the chosen table, a picture of its layout and of the first graph, and its options (replicates, graph, journal style). Start with sample values or an empty table.
 - **Data tables.** Type or paste from Excel. Paste a block with a title row to name the columns. Tick **Control** above a column to mark the control group.
 - **Analyses, live-linked.** Descriptive statistics; unpaired, Welch's and paired t tests; Mann-Whitney; one-way ANOVA with Tukey's or Dunnett's comparisons; linear regression; nonlinear curve fitting. Results update the moment the data change, and each result states its assumptions in plain English.
 - **Curve fitting.** 19 models: dose-response (log agonist or inhibitor, three, four or five parameters, normalized, or X as concentration), Michaelis-Menten and substrate inhibition, one-site binding, one- and two-phase decay, association, exponential and logistic growth, Gaussian and quadratic. Confidence intervals by profile likelihood (asymmetric, and they say when the data do not bound a parameter) or asymptotic; weighting by 1/Y or 1/Y²; hold any parameter constant; global fits that share parameters between data sets; and comparisons by extra-sum-of-squares F test and AICc ("does the EC50 differ between compounds?", "four or five parameters?").

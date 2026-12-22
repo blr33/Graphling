@@ -163,8 +163,14 @@ const TableIcon = () => (
   </svg>
 );
 
+const FolderIcon = () => (
+  <svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
+    <path d="M0.75 12V2.25a1 1 0 0 1 1-1H5.5L7.25 3.25H14.25a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H1.75a1 1 0 0 1-1-1ZM0.75 5.75H15.25" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+  </svg>
+);
+
 /**
- * The welcome window: table types down the left, and on the right a description of the
+ * The welcome window: opening a saved project and table types down the left, and on the right a description of the
  * chosen table with a picture of its layout, the starting data and the options for it.
  */
 export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen: () => void; onExamples: () => void; onTips?: () => void; onCancel?: () => void; cancelLabel?: string }) {
@@ -190,7 +196,7 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
 
   return (
     <div className="start-backdrop">
-      <div className="start welcome" role="dialog" aria-label="New project">
+      <div className="start welcome" role="dialog" aria-label="Welcome">
         <nav className="welcome-side" aria-label="Start">
           <div className="welcome-brand">
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={34} height={34} />
@@ -199,6 +205,11 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
               <span>Version {pkg.version}</span>
             </div>
           </div>
+          <button className="welcome-open" onClick={props.onOpen} title={`Open a saved .${brand.fileExtension} project`}>
+            <FolderIcon />
+            <span>Open existing file…</span>
+          </button>
+          <button className="welcome-link" onClick={props.onExamples}>Example datasets…</button>
           <h3>New table and graph</h3>
           <ul>
             {TABLE_TYPES.map((x) => (
@@ -210,15 +221,6 @@ export function StartScreen(props: { onCreate: (c: StartChoice) => void; onOpen:
                 </button>
               </li>
             ))}
-          </ul>
-          <h3>Open</h3>
-          <ul>
-            <li>
-              <button className="welcome-link" onClick={props.onOpen}>Open a project…</button>
-            </li>
-            <li>
-              <button className="welcome-link" onClick={props.onExamples}>Example datasets…</button>
-            </li>
           </ul>
           <h3>Learn</h3>
           <ul>

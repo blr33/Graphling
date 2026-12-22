@@ -29,6 +29,8 @@ jobs:
         run: node e2e/smoke.mjs "$(which google-chrome)" /tmp/shots
       - name: Printed sizes of exports and layouts
         run: node e2e/sizes.mjs "$(which google-chrome)" /tmp/shots
+      - name: Opening saved projects
+        run: node e2e/open.mjs "$(which google-chrome)" /tmp/shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

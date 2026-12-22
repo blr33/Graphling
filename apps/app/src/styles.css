@@ -366,6 +366,8 @@ button.primary-outline { border-color: var(--accent); color: var(--accent); }
 .welcome-side h3 { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: #8d99b3; margin: 14px 8px 4px; font-weight: 600; }
 .welcome-side ul { list-style: none; margin: 0; padding: 0; }
 .welcome-type, .welcome-link { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; background: none; border: none; color: inherit; padding: 5px 8px; border-radius: 6px; text-decoration: none; font-size: 13px; }
+.welcome-open { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 7px; color: #fff; font-weight: 600; padding: 8px; margin-bottom: 4px; cursor: pointer; }
+.welcome-open:hover { background: rgba(255, 255, 255, 0.18); }
 .welcome-type:hover, .welcome-link:hover { background: rgba(255, 255, 255, 0.08); }
 .welcome-type.selected { background: #22c3a6; color: #0d1428; font-weight: 600; }
 .welcome-type.later { color: #8d99b3; }

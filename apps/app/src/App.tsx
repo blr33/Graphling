@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   buildExample,
   convertTable,
@@ -58,7 +58,7 @@ import { StartScreen, type StartChoice } from "./components/StartScreen";
 import { TableView } from "./components/TableView";
 import { copyGraph, exportPdf, exportPng, exportSvg } from "./export";
 import { parseProject, renderPage, uid, type ImportRecipe, type SourceFile } from "@graphling/plot";
-import { openTextFile, saveFile } from "./fileio";
+import { isDesktop, onFilesOpened, openTextFile, saveFile, takeOpenedFiles } from "./fileio";
 import { useProject } from "./store";
 import { AssistantDock, type AssistantTarget } from "./components/AssistantDock";
 import { ConvertDialog, DerivedBanner, GRAPH_TYPES, GraphGallery, switchKind } from "./components/GraphTypes";
@@ -74,6 +74,8 @@ const logAxes = (g: GraphSpec): { key: "xAxis" | "yAxis"; name: string }[] =>
 
 const TABS: [Kind, string][] = [["table", "Data"], ["graph", "Graph"], ["analysis", "Analysis"], ["layout", "Layout"]];
 const AUTOSAVE = "graphling-autosave";
+/** "0" when the autosaved project matches a saved file, so nothing is lost by replacing it. */
+const AUTOSAVE_UNSAVED = "graphling-autosave-unsaved";
 
 function loadAutosave(): Project | null {
   try {
@@ -95,7 +97,13 @@ const printedSize = (svg: string) => {
 export function App() {
   const { project, update, replace, undo, redo, canUndo, canRedo } = useProject(emptyProject());
   const [sel, setSel] = useState<Sel>(null);
-  const [start, setStart] = useState<"project" | "table" | null>("project");
+  // The desktop app may have been launched by double-clicking a project, so it checks for one before showing the welcome window.
+  const [launching, setLaunching] = useState(isDesktop);
+  const [start, setStart] = useState<"project" | "table" | null>(() => (isDesktop() ? null : "project"));
+  // The project as last saved or opened. Anything else in the window has unsaved changes.
+  const [saved, setSaved] = useState<Project | null>(null);
+  // A project waiting to be opened while the user decides about unsaved changes.
+  const [pendingOpen, setPendingOpen] = useState<Project | null>(null);
   const [analyzeFor, setAnalyzeFor] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
   const [examples, setExamples] = useState(false);
@@ -126,8 +134,12 @@ export function App() {
   const [resume] = useState(loadAutosave);
 
   useEffect(() => {
-    if (project.tables.length) localStorage.setItem(AUTOSAVE, JSON.stringify(project));
-  }, [project]);
+    if (!project.tables.length) return;
+    // Just looking at a saved file does not push unsaved work out of "Continue last project".
+    if (project === saved && localStorage.getItem(AUTOSAVE) && localStorage.getItem(AUTOSAVE_UNSAVED) !== "0") return;
+    localStorage.setItem(AUTOSAVE, JSON.stringify(project));
+    localStorage.setItem(AUTOSAVE_UNSAVED, project === saved ? "0" : "1");
+  }, [project, saved]);
 
   useEffect(() => {
     if (!message) return;
@@ -275,21 +287,78 @@ export function App() {
 
   const save = async () => {
     const ok = await saveFile(`${project.name || "Untitled"}.${brand.fileExtension}`, JSON.stringify(project, null, 1), brand.fileExtension, `${brand.name} project`);
-    if (ok) setMessage("Project saved.");
+    if (ok) {
+      localStorage.setItem(AUTOSAVE_UNSAVED, "0");
+      setSaved(project);
+      setMessage("Project saved.");
+    }
+    return ok;
+  };
+
+  /** Puts an opened project in the window, closing whatever was open over the old one. */
+  const showProject = (p: Project) => {
+    replace(p);
+    setSaved(p);
+    setSel(p.graphs[0] ? { type: "graph", id: p.graphs[0].id } : p.tables[0] ? { type: "table", id: p.tables[0].id } : p.sources?.[0] ? { type: "source", id: p.sources[0].id } : null);
+    setLastOf({});
+    setPendingOpen(null);
+    setStart(null);
+    setExamples(false);
+    setTips(false);
+    setPalette(false);
+    setImporting(null);
+    setAnalyzeFor(null);
+    setGallery(null);
+    setConverting(null);
+  };
+
+  /** Opens the text of a project file, asking first if the current project has unsaved changes. */
+  const openProjectText = (name: string, text: string) => {
+    try {
+      const p = { ...parseProject(text), name: name.replace(/\.[^.]+$/, "") };
+      if ((project.tables.length || project.sources?.length) && project !== saved) setPendingOpen(p);
+      else showProject(p);
+      return true;
+    } catch (e) {
+      setMessage(`Could not open ${name}: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
   };
 
   const open = async () => {
-    const f = await openTextFile([brand.fileExtension, "json"], `${brand.name} project`);
-    if (!f) return;
     try {
-      const p = parseProject(f.text);
-      replace({ ...p, name: f.name.replace(/\.[^.]+$/, "") });
-      setSel(p.graphs[0] ? { type: "graph", id: p.graphs[0].id } : p.tables[0] ? { type: "table", id: p.tables[0].id } : null);
-      setStart(null);
+      const f = await openTextFile([brand.fileExtension, "json"], `${brand.name} project`);
+      if (f) openProjectText(f.name, f.text);
     } catch (e) {
       setMessage(`Could not open the file: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+
+  /** Opens a project double-clicked in Finder or Explorer. At launch, the welcome window shows only if there is none. */
+  const openFromSystem = async (atLaunch: boolean) => {
+    let opened = false;
+    try {
+      const [f, ...rest] = await takeOpenedFiles();
+      if (f) {
+        if (f.text !== null) opened = openProjectText(f.name, f.text);
+        else setMessage(f.error ?? `Could not open ${f.name}.`);
+        if (opened && rest.length) setMessage(`Opened ${f.name}. ${brand.name} shows one project at a time, so open the others separately.`);
+      }
+    } catch (e) {
+      setMessage(`Could not open the file: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!atLaunch) return;
+    if (!opened) setStart((s) => s ?? "project");
+    setLaunching(false);
+  };
+  const openFromSystemNow = useRef(openFromSystem);
+  openFromSystemNow.current = openFromSystem;
+  useEffect(() => {
+    if (!isDesktop()) return;
+    const stop = onFilesOpened(() => openFromSystemNow.current(false));
+    openFromSystemNow.current(true);
+    return stop;
+  }, []);
 
   const graphExtras = (g: GraphSpec) => {
     const out = g.analysisId ? outputs.get(g.analysisId) : undefined;
@@ -405,7 +474,15 @@ export function App() {
   /** Files dropped or chosen are added under Files and opened as tables to inspect. No graph is made until one is chosen. */
   const importFiles = async (files0: FileList | File[]) => {
     // Prism files become data tables straight away; everything else goes through the CSV inspector.
-    const all = Array.from(files0);
+    const dropped = Array.from(files0);
+    const isProject = (f: File) => f.name.toLowerCase().endsWith(`.${brand.fileExtension}`);
+    const projectFile = dropped.find(isProject);
+    if (projectFile) {
+      if (projectFile.size > 50 * 1024 * 1024) return setMessage(`${projectFile.name} is too large to open.`);
+      if (openProjectText(projectFile.name, await projectFile.text()) && dropped.length > 1) setMessage(`Opened ${projectFile.name} only. Drop the other files once it is open.`);
+      return;
+    }
+    const all = dropped;
     const prismFiles = all.filter((f) => /\.(pzfx|prism)$/i.test(f.name));
     const files = all.filter((f) => !prismFiles.includes(f));
     if (prismFiles.length) {
@@ -1036,7 +1113,7 @@ export function App() {
               />
             </>
           )}
-          {!sel && !start && <p className="empty-main">Choose a table, analysis, graph or layout on the left, or press ⌘K to search for an action.</p>}
+          {!sel && !start && !launching && <p className="empty-main">Choose a table, analysis, graph or layout on the left, or press ⌘K to search for an action.</p>}
         </main>
 
         {currentGraph && currentTable && showFormat && (
@@ -1053,6 +1130,19 @@ export function App() {
           onCancel={project.tables.length ? () => setStart(null) : resume ? () => (replace(resume), setSel(resume.graphs[0] ? { type: "graph", id: resume.graphs[0].id } : { type: "table", id: resume.tables[0].id }), setStart(null)) : undefined}
           cancelLabel={project.tables.length ? "Cancel" : resume ? "Continue last project" : undefined}
         />
+      )}
+      {pendingOpen && (
+        <div className="modal-backdrop top-layer">
+          <div className="modal" role="dialog" aria-label="Unsaved changes">
+            <h2>Save changes to “{project.name || "Untitled"}” first?</h2>
+            <p>Opening “{pendingOpen.name}” replaces the project in this window.</p>
+            <div className="modal-actions">
+              <button onClick={() => setPendingOpen(null)}>Cancel</button>
+              <button onClick={() => (localStorage.setItem(AUTOSAVE_UNSAVED, "0"), showProject(pendingOpen))}>Don’t save</button>
+              <button className="primary" autoFocus onClick={async () => (await save()) && showProject(pendingOpen)}>Save…</button>
+            </div>
+          </div>
+        </div>
       )}
       {analyzeFor && table(analyzeFor) && (
         <AnalyzeDialog table={table(analyzeFor)!} onClose={() => setAnalyzeFor(null)} onRun={(type, name, opts) => runNew(analyzeFor, type, name, opts)} />
@@ -1108,7 +1198,7 @@ export function App() {
       )}
       {!importing && !start && <AssistantDock ai={ai} onSettings={() => setAiSettings(true)} open={assistantOpen} setOpen={setAssistantOpen} target={assistantTarget} />}
       {aiSettings && <AiSettingsDialog settings={ai} onClose={(s) => (setAi(s), setAiSettings(false))} />}
-      {dragging && !importing && <div className="drop-overlay"><div>Drop CSV files to import</div></div>}
+      {dragging && !importing && <div className="drop-overlay"><div>Drop CSV files to import, or a project to open</div></div>}
       {message && <div className="toast">{message}</div>}
     </div>
   );

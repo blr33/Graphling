@@ -5,6 +5,7 @@
 // picked: the page never passes a path to the native side.
 interface TauriGlobal {
   core: { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
+  event: { listen: (event: string, handler: () => void) => Promise<() => void> };
 }
 
 function tauri(): TauriGlobal | null {
@@ -45,4 +46,21 @@ export async function openTextFile(exts: string[], kind: string): Promise<{ name
     };
     input.click();
   });
+}
+
+export interface OpenedFile {
+  name: string;
+  text: string | null;
+  error: string | null;
+}
+
+/** Project files opened from Finder or Explorer that the page has not collected yet. Always empty in a browser. */
+export async function takeOpenedFiles(): Promise<OpenedFile[]> {
+  return (await tauri()?.core.invoke<OpenedFile[]>("take_opened_files")) ?? [];
+}
+
+/** Calls back when a project file is opened from Finder while the app is already running. Returns a function that stops listening. */
+export function onFilesOpened(callback: () => void): () => void {
+  const stop = tauri()?.event.listen("files-opened", callback);
+  return () => void stop?.then((f) => f());
 }
